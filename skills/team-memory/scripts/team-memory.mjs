@@ -21,11 +21,25 @@ export const TYPES = ['user', 'feedback', 'project', 'reference'];
 export const INDEX_MAX_LINES = 150;
 export const INDEX_MAX_BYTES = 6 * 1024;
 export const HOOKS_CONFIG_FILE = 'memory-hooks.json';
+export const DEFAULT_AUTO_PROMOTE_CONFIG = {
+  enabled: true,
+  mode: 'hybrid',
+  onStopMilestone: true,
+  scheduleHours: 6,
+  watermarkFiles: 10,
+  watermarkBytes: 51200,
+  minNewEntries: 3,
+  cooldownMinutes: 15,
+  archiveAfterHours: 24,
+  patternPromoteSessions: 3,
+  provider: 'auto',
+};
 export const DEFAULT_HOOKS_CONFIG = {
   sessionStart: true,
   stopCapture: true,
   autoInit: true,
   minToolSteps: 2,
+  autoPromote: { ...DEFAULT_AUTO_PROMOTE_CONFIG },
 };
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -91,11 +105,34 @@ export function loadHooksConfig(env = process.env) {
         stopCapture: raw.stopCapture !== undefined ? Boolean(raw.stopCapture) : DEFAULT_HOOKS_CONFIG.stopCapture,
         autoInit: raw.autoInit !== undefined ? Boolean(raw.autoInit) : DEFAULT_HOOKS_CONFIG.autoInit,
         minToolSteps: Number.isInteger(raw.minToolSteps) && raw.minToolSteps >= 0 ? raw.minToolSteps : DEFAULT_HOOKS_CONFIG.minToolSteps,
+        autoPromote: mergeAutoPromoteConfig(raw.autoPromote),
       },
     };
   } catch {
-    return { file, exists: false, config: { ...DEFAULT_HOOKS_CONFIG } };
+    return { file, exists: false, config: { ...DEFAULT_HOOKS_CONFIG, autoPromote: { ...DEFAULT_AUTO_PROMOTE_CONFIG } } };
   }
+}
+
+function mergeAutoPromoteConfig(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const d = DEFAULT_AUTO_PROMOTE_CONFIG;
+  const num = (v, fb, min = 0) => (Number.isFinite(Number(v)) && Number(v) >= min ? Number(v) : fb);
+  const mode = ['hybrid', 'auto-strict', 'review-only', 'off'].includes(String(r.mode || '').toLowerCase())
+    ? String(r.mode).toLowerCase()
+    : d.mode;
+  return {
+    enabled: r.enabled !== undefined ? Boolean(r.enabled) : d.enabled,
+    mode,
+    onStopMilestone: r.onStopMilestone !== undefined ? Boolean(r.onStopMilestone) : d.onStopMilestone,
+    scheduleHours: num(r.scheduleHours, d.scheduleHours, 1),
+    watermarkFiles: num(r.watermarkFiles, d.watermarkFiles, 1),
+    watermarkBytes: num(r.watermarkBytes, d.watermarkBytes, 1024),
+    minNewEntries: num(r.minNewEntries, d.minNewEntries, 1),
+    cooldownMinutes: num(r.cooldownMinutes, d.cooldownMinutes, 0),
+    archiveAfterHours: num(r.archiveAfterHours, d.archiveAfterHours, 1),
+    patternPromoteSessions: num(r.patternPromoteSessions, d.patternPromoteSessions, 2),
+    provider: typeof r.provider === 'string' && r.provider.trim() ? r.provider.trim() : d.provider,
+  };
 }
 
 export function saveHooksConfig(nextConfig, env = process.env) {
@@ -522,6 +559,8 @@ export function parseArgs(argv) {
     '--body': 'body', '--body-file': 'bodyFile', '--agent': 'agent', '--role': 'role', '--scope': 'scope',
     '--note': 'note', '--file': 'file', '--session-start': 'sessionStart', '--stop-capture': 'stopCapture',
     '--auto-init': 'autoInit', '--min-steps': 'minSteps',
+    '--auto-promote': 'autoPromote', '--auto-promote-mode': 'autoPromoteMode',
+    '--schedule-hours': 'scheduleHours', '--cooldown-minutes': 'cooldownMinutes',
   };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
@@ -571,7 +610,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
   try {
     if (opts.command === 'hooks-config') {
       const loaded = loadHooksConfig(env);
-      const next = { ...loaded.config };
+      const next = { ...loaded.config, autoPromote: { ...loaded.config.autoPromote } };
       let changed = Boolean(opts.initHooks);
       const parseOnOff = (flag, v) => {
         if (!['on', 'off', 'true', 'false'].includes(String(v).toLowerCase())) {
@@ -586,6 +625,27 @@ export function main(argv = process.argv.slice(2), env = process.env) {
         const n = Number(opts.minSteps);
         if (!Number.isInteger(n) || n < 0) throw new UsageError('--min-steps must be a non-negative integer');
         next.minToolSteps = n;
+        changed = true;
+      }
+      if (opts.autoPromote !== undefined) { next.autoPromote.enabled = parseOnOff('--auto-promote', opts.autoPromote); changed = true; }
+      if (opts.autoPromoteMode !== undefined) {
+        const m = String(opts.autoPromoteMode).toLowerCase();
+        if (!['hybrid', 'auto-strict', 'review-only', 'off'].includes(m)) {
+          throw new UsageError('--auto-promote-mode must be hybrid, auto-strict, review-only, or off');
+        }
+        next.autoPromote.mode = m;
+        changed = true;
+      }
+      if (opts.scheduleHours !== undefined) {
+        const h = Number(opts.scheduleHours);
+        if (!Number.isFinite(h) || h < 1) throw new UsageError('--schedule-hours must be >= 1');
+        next.autoPromote.scheduleHours = h;
+        changed = true;
+      }
+      if (opts.cooldownMinutes !== undefined) {
+        const c = Number(opts.cooldownMinutes);
+        if (!Number.isFinite(c) || c < 0) throw new UsageError('--cooldown-minutes must be >= 0');
+        next.autoPromote.cooldownMinutes = c;
         changed = true;
       }
       if (changed) saveHooksConfig(next, env);

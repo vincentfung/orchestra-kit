@@ -2,9 +2,10 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import { createHub } from '../lib/dispatch-hub/hub.mjs';
-import { startServer } from '../lib/dispatch-hub/server.mjs';
+import { isLoopbackHost, startServer } from '../lib/dispatch-hub/server.mjs';
 import { transcriptPath } from '../lib/dispatch-hub/antigravity.mjs';
 import { emitEvent } from '../lib/dispatch-hub/store.mjs';
 import { sampleSteps } from './antigravity.test.mjs';
@@ -60,16 +61,94 @@ describe('dispatch hub multi-source aggregation', () => {
     const agySnap = hub.snapshot('conv-agy-1');
     assert.equal(agySnap.session.title, 'Build the thing');
     assert.equal(agySnap.skills.catalogCount, 42);
-    assert.deepEqual(agySnap.memory, { curated: 1, inbox: 1 });
+    assert.equal(agySnap.memory.curated, 1);
+    assert.equal(agySnap.memory.inbox, 1);
+    assert.ok(agySnap.memory.fingerprint);
+    assert.equal(agySnap.memory.sessionInjected, false);
+    assert.equal(agySnap.memory.sessionReferenced, 0);
+    assert.equal(agySnap.memory.sessionCaptured, 0);
 
     const extSnap = hub.snapshot('conv-ext-1');
     assert.equal(extSnap.session.host, 'codex');
     assert.equal(extSnap.bots[0].role, 'Codex Worker');
     assert.equal(extSnap.bots[0].external, true);
   });
+
+  test('tails linked child subagent transcripts into parent bot telemetry and hides child from top-level session list', () => {
+    const home = path.join(tmp, 'home-child');
+    const appDir = path.join(tmp, 'agy-child');
+    const memDir = path.join(tmp, 'mem-child');
+    fs.mkdirSync(home, { recursive: true });
+    fs.mkdirSync(memDir, { recursive: true });
+
+    const parentFile = transcriptPath(appDir, 'parent-conv-1');
+    fs.mkdirSync(path.dirname(parentFile), { recursive: true });
+    fs.writeFileSync(parentFile, sampleSteps().map((s) => JSON.stringify(s)).join('\n') + '\n', 'utf8');
+
+    const subId = '11111111-2222-3333-4444-555555555555';
+    const childFile = transcriptPath(appDir, subId);
+    fs.mkdirSync(path.dirname(childFile), { recursive: true });
+    const childSteps = [
+      { step_index: 0, type: 'USER_INPUT', created_at: '2026-01-01T00:00:04Z', content: 'Audit server' },
+      {
+        step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-01-01T00:00:05Z',
+        model: 'gemini-4-hydrogen', input_tokens: 4000, cache_read_tokens: 29000, output_tokens: 1000,
+        tool_calls: [
+          { name: 'update_focus', args: { focus: JSON.stringify('Auditing panel server') } },
+          { name: 'read_file', args: { Path: JSON.stringify('/home/user/repo/server.mjs') } },
+        ],
+      },
+      { step_index: 2, type: 'GENERIC', created_at: '2026-01-01T00:00:06Z', content: 'ok' },
+      { step_index: 3, type: 'GENERIC', created_at: '2026-01-01T00:00:07Z', content: 'file body' },
+    ];
+    fs.writeFileSync(childFile, childSteps.map((s) => JSON.stringify(s)).join('\n') + '\n', 'utf8');
+
+    const hub = createHub({ env: { ORCHESTRA_KIT_HOME: home }, home, appDir, memoryDir: memDir });
+    const list = hub.list();
+    assert.deepEqual(list.map((x) => x.id), ['parent-conv-1']);
+
+    const snap = hub.snapshot('parent-conv-1');
+    assert.equal(snap.bots.length, 1);
+    const bot = snap.bots[0];
+    assert.equal(bot.shortModel, 'Hydrogen');
+    assert.equal(bot.contextPercent, 3.4);
+    assert.equal(bot.toolCount, 2);
+    assert.equal(bot.focus, 'Auditing panel server');
+    assert.equal(bot.recentTools[0].name, 'read_file');
+    assert.equal(snap.botSummary.total, 1);
+    assert.equal(snap.botSummary.done, 1);
+    assert.equal(snap.botSummary.toolCount, 2);
+    assert.equal(snap.botSummary.totalTokens, 34000);
+  });
 });
 
 describe('dispatch hub HTTP and SSE server', () => {
+  test('isLoopbackHost validates loopback hostnames, IPv6 forms, and port bounds', () => {
+    for (const h of [
+      '127.0.0.1:5387',
+      'localhost',
+      'dispatch.localhost:443',
+      '[::1]:8080',
+      '[0:0:0:0:0:0:0:1]:8080',
+      '[::ffff:127.0.0.1]:8080',
+    ]) {
+      assert.equal(isLoopbackHost(h), true, `expected isLoopbackHost(${JSON.stringify(h)}) to be true`);
+    }
+
+    for (const h of [
+      '',
+      '   ',
+      'evil.example:8080',
+      '127.0.0.1:0',
+      '127.0.0.1:65536',
+      '127.0.0.1:99999',
+      '127.0.0.1:abc',
+      '127.0.0.1@evil.example',
+    ]) {
+      assert.equal(isLoopbackHost(h), false, `expected isLoopbackHost(${JSON.stringify(h)}) to be false`);
+    }
+  });
+
   test('serves panel HTML, enforces Host and token auth, ingests events, and streams SSE snapshots', async () => {
     const home = path.join(tmp, 'home-srv');
     const appDir = path.join(tmp, 'agy-srv');
@@ -95,18 +174,42 @@ describe('dispatch hub HTTP and SSE server', () => {
       const preloadRes = await fetch(`${panel.origin}/preload.js`);
       assert.equal(preloadRes.status, 200);
 
-      // Host header guard allows proxied loopback hosts and tokenized requests, rejects external Host
-      for (const h of ['127.0.0.1:5387', 'localhost:9999', 'dispatch.localhost:443']) {
+      // Host header guard allows proxied loopback hosts and tokenized requests, rejects external/malformed Host
+      for (const h of [
+        '127.0.0.1:5387',
+        'localhost:9999',
+        'dispatch.localhost:443',
+        '[0:0:0:0:0:0:0:1]:8080',
+        '[::ffff:127.0.0.1]:8080',
+      ]) {
         const okProxy = await rawHttpGet(panel.port, '/', { Host: h });
         assert.equal(okProxy.status, 200, `expected 200 for Host ${h}`);
       }
       const okTokenHost = await rawHttpGet(panel.port, `/?token=${encodeURIComponent(panel.token)}`, { Host: 'sidecar.internal' });
       assert.equal(okTokenHost.status, 200);
+      const okPreloadProxy = await rawHttpGet(panel.port, '/preload.js', { Host: 'sidecar.internal' });
+      assert.equal(okPreloadProxy.status, 200);
 
       const badHostHealth = await rawHttpGet(panel.port, '/healthz', { Host: 'evil.example:8080' });
       assert.equal(badHostHealth.status, 403);
-      const badHostRoot = await rawHttpGet(panel.port, '/', { Host: 'evil.example:8080' });
-      assert.equal(badHostRoot.status, 403);
+      for (const badHost of ['evil.example:8080', '   ', '127.0.0.1:70000']) {
+        const badHostRoot = await rawHttpGet(panel.port, '/', { Host: badHost });
+        assert.equal(badHostRoot.status, 403, `expected 403 for Host ${JSON.stringify(badHost)}`);
+      }
+
+      // Missing and empty Host headers over raw TCP -> 403 (Node http.request auto-fills Host: '' with 127.0.0.1:port)
+      const rawTcpGet = (rawReq) => new Promise((resolve, reject) => {
+        const socket = net.connect({ host: '127.0.0.1', port: panel.port }, () => {
+          socket.write(rawReq);
+        });
+        let raw = '';
+        socket.setEncoding('utf8');
+        socket.on('data', (chunk) => { raw += chunk; });
+        socket.on('end', () => resolve(raw));
+        socket.on('error', reject);
+      });
+      assert.match(await rawTcpGet('GET / HTTP/1.0\r\nConnection: close\r\n\r\n'), /^HTTP\/1\.[01] 403\b/);
+      assert.match(await rawTcpGet('GET / HTTP/1.1\r\nHost: \r\nConnection: close\r\n\r\n'), /^HTTP\/1\.[01] 403\b/);
 
       // /api/* requires token
       const unauth = await fetch(`${panel.origin}/api/snapshot`);
@@ -157,6 +260,96 @@ describe('dispatch hub HTTP and SSE server', () => {
       await reader.cancel();
       assert.ok(received.includes('event: snapshot'));
       assert.ok(received.includes('Live Task'));
+    } finally {
+      await panel.close();
+    }
+  });
+
+  test('exposes read-only /api/memory/overview and /api/memory/item with auth, filtering, redaction, and traversal guard', async () => {
+    const home = path.join(tmp, 'home-mem-api');
+    const appDir = path.join(tmp, 'agy-mem-api');
+    const memDir = path.join(tmp, 'mem-api');
+    fs.mkdirSync(path.join(memDir, 'user'), { recursive: true });
+    fs.mkdirSync(path.join(memDir, 'feedback'), { recursive: true });
+    fs.mkdirSync(path.join(memDir, 'inbox', '2026-12-17'), { recursive: true });
+    const secret = 'sk-' + 'e'.repeat(24);
+    fs.writeFileSync(path.join(memDir, 'user', 'user_style.md'), '---\ntype: user\ntitle: Style Guide\ndescription: Code formatting\n---\n\nKeep code clean. ' + secret, 'utf8');
+    fs.writeFileSync(path.join(memDir, 'feedback', 'feedback_tests.md'), '---\ntype: feedback\ntitle: Test Policy\ndescription: Always verify commands\n---\n\nRun tests.', 'utf8');
+    fs.writeFileSync(path.join(memDir, 'inbox', '2026-12-17', 'antigravity-notes.md'), [
+      '## time=2026-12-17T02:00:00Z | agent=antigravity | role=director | task=sessmema',
+      'project: orchestra-kit | conv: sessmema | toolSteps: 5',
+      'ask: Show memory details',
+      'outcome: Built read-only memory tab.',
+    ].join('\n'), 'utf8');
+
+    const env = { ORCHESTRA_KIT_HOME: home };
+    emitEvent({ session: 'sessmema-1111', host: 'antigravity', kind: 'session.start', title: 'Show memory details' }, { env });
+    emitEvent({ session: 'sessmema-1111', host: 'antigravity', kind: 'memory.activity', action: 'inject', target: 'MEMORY.md' }, { env });
+
+    const hub = createHub({
+      env,
+      home,
+      appDir,
+      memoryDir: memDir,
+      summaryRunner: async () => JSON.stringify({
+        recordedToMemory: [{ topic: 'Memory Panel', detail: 'AI summarized', scope: 'inbox', sourceIds: ['inbox/2026-12-17/antigravity-notes.md#0'] }],
+        crossAgentGuidance: ['Keep panel strictly read-only'],
+        userProfile: { roleTags: ['Builder'], establishedPreferences: ['Always verify'], sessionSignals: ['Likes AI digest'] },
+      }),
+    });
+    const panel = await startServer({ port: 0, token: 'mem-tok', version: '1.2.0', hub, env, pollMs: 100 });
+    try {
+      assert.equal((await fetch(`${panel.origin}/api/memory/overview`)).status, 401);
+      assert.equal((await fetch(`${panel.origin}/api/memory/item?id=user/user_style.md`)).status, 401);
+      assert.equal((await fetch(`${panel.origin}/api/memory/summarize`, { method: 'POST' })).status, 401);
+
+      const ovRes = await fetch(`${panel.origin}/api/memory/overview?session=sessmema-1111&type=user`, {
+        headers: { 'x-sidecar-token': panel.token },
+      });
+      assert.equal(ovRes.status, 200);
+      const ov = await ovRes.json();
+      assert.equal(ov.available, true);
+      assert.equal(ov.counts.curated, 2);
+      assert.equal(ov.curated.length, 1);
+      assert.equal(ov.curated[0].id, 'user/user_style.md');
+      assert.equal(ov.sessionSummary.injected, true);
+      assert.equal(ov.sessionSummary.capturedEntries.length, 1);
+      assert.equal(ov.sessionDigest.mode, 'local');
+      assert.equal(ov.sessionDigest.aiAvailable, true);
+      assert.equal(ov.autoPromote.enabled, true);
+      assert.equal(ov.autoPromote.mode, 'hybrid');
+
+      const sumRes = await fetch(`${panel.origin}/api/memory/summarize`, {
+        method: 'POST',
+        headers: { 'x-sidecar-token': panel.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session: 'sessmema-1111', lang: 'en' }),
+      });
+      assert.equal(sumRes.status, 200);
+      const sumJson = await sumRes.json();
+      assert.equal(sumJson.ok, true);
+      assert.equal(sumJson.digest.mode, 'ai');
+      assert.equal(sumJson.digest.recordedToMemory[0].topic, 'Memory Panel');
+
+      const ovAfter = await (await fetch(`${panel.origin}/api/memory/overview?session=sessmema-1111`, {
+        headers: { 'x-sidecar-token': panel.token },
+      })).json();
+      assert.equal(ovAfter.sessionDigest.mode, 'ai');
+
+      const itemRes = await fetch(`${panel.origin}/api/memory/item?id=${encodeURIComponent('user/user_style.md')}&token=${encodeURIComponent(panel.token)}`);
+      assert.equal(itemRes.status, 200);
+      const itemJson = await itemRes.json();
+      assert.equal(itemJson.body.includes('eeee'), false);
+      assert.ok(itemJson.body.includes('[redacted]'));
+
+      const inbRes = await fetch(`${panel.origin}/api/memory/item?id=${encodeURIComponent('inbox/2026-12-17/antigravity-notes.md#0')}&token=${encodeURIComponent(panel.token)}`);
+      assert.equal(inbRes.status, 200);
+      assert.match((await inbRes.json()).body, /Built read-only memory tab/);
+
+      const badRes = await fetch(`${panel.origin}/api/memory/item?id=${encodeURIComponent('../outside.md')}&token=${encodeURIComponent(panel.token)}`);
+      assert.equal(badRes.status, 400);
+
+      const missRes = await fetch(`${panel.origin}/api/memory/item?id=${encodeURIComponent('user/missing.md')}&token=${encodeURIComponent(panel.token)}`);
+      assert.equal(missRes.status, 404);
     } finally {
       await panel.close();
     }

@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyEvent, buildSnapshot, createState } from '../lib/dispatch-hub/reducer.mjs';
+import { applyEvent, buildSnapshot, createState, estimateContextWindow, shortModelLabel } from '../lib/dispatch-hub/reducer.mjs';
 import { normalizeEvent } from '../lib/dispatch-hub/schema.mjs';
 
 const ev = (raw) => normalizeEvent({ ts: '2026-01-01T00:00:10Z', session: 's1', ...raw });
@@ -86,5 +86,44 @@ describe('reducer', () => {
     for (const e of events) applyEvent(state, ev(e));
     assert.ok(state.tools.byId.size <= 200);
     assert.equal(state.tools.total, 260);
+  });
+
+  test('shortModelLabel, estimateContextWindow, childStates telemetry and botSummary rollup persist after bot.end', () => {
+    assert.equal(shortModelLabel('gemini-4-hydrogen'), 'Hydrogen');
+    assert.equal(shortModelLabel('claude-sonnet-5-5-high'), 'Sonnet 5.5');
+    assert.equal(estimateContextWindow('gemini-4-hydrogen'), 1_000_000);
+    assert.equal(estimateContextWindow('claude-sonnet-5-5'), 200_000);
+
+    const parent = createState('p1');
+    applyEvent(parent, normalizeEvent({ kind: 'bot.start', session: 'p1', id: 'b1', role: 'Skill Router Bot', type: 'team-skill-router', tier: 'flash', task: 'Route skills', ts: '2026-01-01T00:00:01Z' }));
+    applyEvent(parent, normalizeEvent({ kind: 'bot.link', session: 'p1', id: 'b1', childSession: 'c1', ts: '2026-01-01T00:00:02Z' }));
+
+    const child = createState('c1');
+    applyEvent(child, normalizeEvent({ kind: 'usage', session: 'c1', model: 'gemini-4-hydrogen', input: 5000, cacheRead: 30000, output: 4000 }));
+    applyEvent(child, normalizeEvent({ kind: 'plan.focus', session: 'c1', text: 'Scanning skills' }));
+    applyEvent(child, normalizeEvent({ kind: 'plan.update', session: 'c1', items: [{ title: 'Ensure catalog', status: 'done' }, { title: 'Score', status: 'running' }] }));
+    applyEvent(child, normalizeEvent({ kind: 'tool.start', session: 'c1', id: 'ct1', name: 'run_command', summary: 'skill-catalog.mjs ensure' }));
+
+    const liveSnap = buildSnapshot(parent, { now: Date.parse('2026-01-01T00:00:10Z'), extras: { childStates: new Map([['c1', child]]) } });
+    assert.equal(liveSnap.bots[0].shortModel, 'Hydrogen');
+    assert.equal(liveSnap.bots[0].contextPercent, 3.9);
+    assert.equal(liveSnap.bots[0].livePhase, 'tool');
+    assert.equal(liveSnap.bots[0].steps.done, 1);
+    assert.equal(liveSnap.bots[0].steps.percent, 50);
+    assert.match(liveSnap.bots[0].activityLine, /run_command: skill-catalog\.mjs ensure/);
+    assert.equal(liveSnap.botSummary.running, 1);
+    assert.equal(liveSnap.botSummary.toolCount, 1);
+
+    // Finish tool and bot; telemetry persists in summary & card
+    applyEvent(child, normalizeEvent({ kind: 'tool.end', session: 'c1', id: 'ct1', ok: true, ms: 250 }));
+    applyEvent(parent, normalizeEvent({ kind: 'bot.end', session: 'p1', id: 'b1', ok: true, ts: '2026-01-01T00:00:15Z' }));
+    const doneSnap = buildSnapshot(parent, { now: Date.parse('2026-01-01T00:00:20Z'), extras: { childStates: new Map([['c1', child]]) } });
+    assert.equal(doneSnap.bots[0].status, 'done');
+    assert.equal(doneSnap.bots[0].livePhase, 'done');
+    assert.equal(doneSnap.bots[0].contextPercent, 3.9);
+    assert.equal(doneSnap.bots[0].recentTools[0].name, 'run_command');
+    assert.equal(doneSnap.botSummary.done, 1);
+    assert.equal(doneSnap.botSummary.running, 0);
+    assert.equal(doneSnap.botSummary.totalTokens, 39000);
   });
 });

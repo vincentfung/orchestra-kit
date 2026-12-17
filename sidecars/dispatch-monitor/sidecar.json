@@ -4,7 +4,7 @@
     "main.mjs"
   ],
   "env": {
-    "ORCHESTRA_KIT_PANEL_VERSION": "1.0.1"
+    "ORCHESTRA_KIT_PANEL_VERSION": "1.3.0"
   },
   "restart_policy": "always",
   "display_name": "Orchestra Dispatch",

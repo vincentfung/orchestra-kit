@@ -3,9 +3,10 @@
 // session proposal into ~/.agents/memory/inbox/YYYY-MM-DD/antigravity-notes.md.
 // Always fails open and outputs {}.
 
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   resolveStoreDir,
   loadHooksConfig,
@@ -77,6 +78,26 @@ export function runStopCapture(stdinText = '', env = process.env) {
       task: convShort,
       note,
     });
+
+    if (
+      config.autoPromote?.enabled &&
+      config.autoPromote?.onStopMilestone &&
+      config.autoPromote?.mode !== 'off' &&
+      env.ORCHESTRA_KIT_NO_AUTO_PROMOTE !== '1'
+    ) {
+      try {
+        const promoter = path.join(path.dirname(fileURLToPath(import.meta.url)), 'auto-promote.mjs');
+        const child = spawn(process.execPath, [promoter, 'run', '--session', convShort, '--trigger', 'stop'], {
+          env,
+          detached: true,
+          stdio: 'ignore',
+          windowsHide: true,
+        });
+        child.unref?.();
+      } catch {
+        // never block Stop on background auto-promote launch failure
+      }
+    }
   } catch {
     // Always fail open so Stop never blocks the agent loop
   }

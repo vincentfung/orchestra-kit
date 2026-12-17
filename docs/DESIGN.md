@@ -1,7 +1,7 @@
 # Orchestra Kit — Clean-Room Architecture & Dispatch Panel Design
 
-**Document Version**: `2026-12-16_V1.0`  
-**Package Version**: `1.0.1`  
+**Document Version**: `2026-12-16_V1.3`  
+**Package Version**: `1.3.0`  
 **Author / Licensor**: `vincent` (`MIT License with Commons Clause v1.0`, see `../LICENSE` and `../NOTICE`)
 
 ---
@@ -28,6 +28,8 @@ All telemetry producers emit normalized JSON objects (`v: 1`) validated by `lib/
 | `skill.assign` | `skill`, `subtask` | Transcript `read_file` on `SKILL.md`, explicit `POST /api/events` |
 | `usage` | `model`, `input`, `cacheRead`, `output` | Transcript `PLANNER_RESPONSE` usage counters |
 | `board.snapshot` | `goal`, `tasks` (`id`, `title`, `status`, `role`, `tier`, `owner`) | `scripts/board.mjs` (`init`, `add`, `start`, `update`) |
+| `memory.activity` | `action` (`inject` \| `read` \| `cmd`), `target`, `detail` | Transcript `SessionStart` / `read_file` / `team-memory.mjs` calls |
+| `session.summary` | `lastAsk`, `lastOutcome` | Transcript `USER_INPUT` / `PLANNER_RESPONSE` |
 | `note` | `text` | Explicit agent/user notes |
 
 `lib/dispatch-hub/reducer.mjs` folds events per session into a bounded snapshot (`RECENT_TOOLS = 200`, `staleAfterMs = 180_000`) and exposes `progress`, `bots`, `tools`, `skills`, `board`, `usage`, `memory`, and `notes`.
@@ -37,7 +39,7 @@ All telemetry producers emit normalized JSON objects (`v: 1`) validated by `lib/
 `lib/dispatch-hub/hub.mjs` aggregates three non-intrusive data sources without modifying host binaries:
 1. **Antigravity Transcript Tail (`antigravity.mjs`)**: Incremental byte-offset reader (`JsonlTail` in `store.mjs`, capped initial tail for files > 64 MiB) mapping `USER_INPUT`, `PLANNER_RESPONSE` (`tool_calls` + token counts), `GENERIC` step results, and `sender=<uuid>` subagent completion markers.
 2. **Local Event NDJSON Store (`store.mjs`)**: Appends validated events to `$ORCHESTRA_KIT_HOME/telemetry/events/<session>.ndjson` (default `~/.orchestra-kit/telemetry/events/`) written by `board.mjs`, `run-external.mjs`, `hook-telemetry.mjs`, or `POST /api/events`.
-3. **Catalog & Memory Counts**: Periodically refreshes `skill-catalog.json` count and `~/.agents/memory` (`curated` vs `inbox`) counts every 10 seconds.
+3. **Catalog, Read-Only Shared Memory, Hybrid AI Summary & Tri-Gate Auto-Promotion (`memory-reader.mjs` + `memory-summary.mjs` + `auto-promote.mjs`)**: Tracks `skill-catalog.json` count, indexes `~/.agents/memory/` curated entries (`我的` / `Mine`) and multi-format `inbox/` drafts (`待整理` / `Pending`), serves `GET /api/memory/overview`, `GET /api/memory/item`, and `POST /api/memory/summarize`, and runs `hybrid` Tri-Gate auto-promotion via non-blocking `Stop` T1 triggers plus Sidecar T2/T3 timers with `.write.lock`, `MEMORY.md` budget guard, backups, and `rollback` support.
 
 To avoid double-counting tool calls when the transcript adapter is active on Antigravity, `team-dispatch-telemetry` ships with `"enabled": false` in `hooks.json` and is meant for hosts or modes without a readable transcript.
 

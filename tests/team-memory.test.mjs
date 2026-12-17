@@ -30,7 +30,7 @@ describe('team-memory: universal shared memory & hooks', () => {
   test('init is non-destructive and save/search/slice/rebuild work end to end', () => {
     const store = path.join(tmp, 'mem1');
     const state = path.join(tmp, 'state1');
-    const env = { HOME: tmp, SHARED_MEMORY_DIR: store, ORCHESTRA_KIT_HOME: state };
+    const env = { HOME: tmp, SHARED_MEMORY_DIR: store, ORCHESTRA_KIT_HOME: state, ORCHESTRA_KIT_NO_AUTO_PROMOTE: '1' };
 
     const init1 = initMemoryStore(store);
     assert.equal(init1.ok, true);
@@ -121,7 +121,7 @@ describe('team-memory: universal shared memory & hooks', () => {
   test('SessionStart and Stop hooks obey config toggles, produce strict protojson, and fail open', () => {
     const store = path.join(tmp, 'mem-hooks');
     const state = path.join(tmp, 'state-hooks');
-    const env = { HOME: tmp, SHARED_MEMORY_DIR: store, ORCHESTRA_KIT_HOME: state };
+    const env = { HOME: tmp, SHARED_MEMORY_DIR: store, ORCHESTRA_KIT_HOME: state, ORCHESTRA_KIT_NO_AUTO_PROMOTE: '1' };
 
     // Default-enabled SessionStart auto-inits and emits injectSteps
     const out1 = buildSessionStartOutput(JSON.stringify({ conversationId: 'conv-abc' }), env);
@@ -129,8 +129,8 @@ describe('team-memory: universal shared memory & hooks', () => {
     assert.ok(typeof out1.injectSteps[0]?.systemMessage?.systemMessage === 'string');
     assert.ok(fs.existsSync(path.join(store, 'MEMORY.md')));
 
-    // Disable SessionStart via hooks-config CLI
-    assert.equal(memoryMain(['hooks-config', '--session-start', 'off', '--json'], env), 0);
+    // Disable SessionStart via hooks-config CLI & verify autoPromote defaults
+    assert.equal(memoryMain(['hooks-config', '--session-start', 'off', '--auto-promote-mode', 'hybrid', '--json'], env), 0);
     assert.deepEqual(buildSessionStartOutput(JSON.stringify({ conversationId: 'conv-abc' }), env), {});
 
     // Malformed stdin fails open

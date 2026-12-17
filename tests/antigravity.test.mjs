@@ -68,6 +68,7 @@ describe('antigravity transcript adapter', () => {
     assert.equal(snap.bots[0].role, 'Code Reviewer');
     assert.equal(snap.bots[0].tier, 'flash');
     assert.equal(snap.bots[0].status, 'done');
+    assert.equal(snap.bots[0].childSession, SUB_CONV);
   });
 
   test('a subagent stays running until its completion marker arrives', () => {
@@ -100,5 +101,26 @@ describe('antigravity transcript adapter', () => {
     } finally {
       removeDir(app);
     }
+  });
+
+  test('captures memory injection, memory file reads, team-memory CLI commands, and session summary', () => {
+    const tr = new StepTranslator({ sessionId: 'sess-mem-1' });
+    const events = [
+      { type: 'SYSTEM_MESSAGE', created_at: '2026-01-01T00:00:00Z', content: '[team-memory] Shared memory index: MEMORY.md' },
+      { type: 'USER_INPUT', source: 'USER_EXPLICIT', created_at: '2026-01-01T00:00:01Z', content: '<USER_REQUEST>\nCheck memory design\n</USER_REQUEST>' },
+      {
+        type: 'PLANNER_RESPONSE', created_at: '2026-01-01T00:00:02Z', content: 'Reviewing memory format and plan.',
+        tool_calls: [
+          { name: 'read_file', args: { Path: JSON.stringify('/home/user/.agents/memory/user/user_pref.md') } },
+          { name: 'run_command', args: { CommandLine: JSON.stringify('node team-memory.mjs slice --task design') } },
+        ],
+      },
+    ].flatMap((s) => tr.translate(s));
+
+    assert.ok(events.some((e) => e.kind === 'memory.activity' && e.action === 'inject'));
+    assert.ok(events.some((e) => e.kind === 'memory.activity' && e.action === 'read' && e.target === 'user/user_pref.md'));
+    assert.ok(events.some((e) => e.kind === 'memory.activity' && e.action === 'cmd' && e.target === 'slice'));
+    assert.ok(events.some((e) => e.kind === 'session.summary' && e.lastAsk === 'Check memory design'));
+    assert.ok(events.some((e) => e.kind === 'session.summary' && e.lastOutcome === 'Reviewing memory format and plan.'));
   });
 });

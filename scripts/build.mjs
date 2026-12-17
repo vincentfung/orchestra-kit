@@ -68,7 +68,7 @@ export function verifyBundle(out) {
     'agents/team-reviewer.md', 'agents/team-reviewer-deep.md', 'agents/team-liaison.md', 'agents/team-skill-router.md',
     'skills/orchestra-kit/SKILL.md', 'skills/skill-dispatcher/SKILL.md', 'skills/team-memory/SKILL.md',
     'skills/external-delegation/SKILL.md', 'skills/team-handover/SKILL.md',
-    'lib/dispatch-hub/server.mjs', 'lib/dispatch-hub/panel.html',
+    'lib/dispatch-hub/server.mjs', 'lib/dispatch-hub/panel.html', 'lib/dispatch-hub/icons.mjs',
     'sidecars/dispatch-monitor/sidecar.json', 'sidecars/dispatch-monitor/main.mjs',
     ...BUNDLE_SCRIPTS.map((s) => `scripts/${s}`),
   ];
