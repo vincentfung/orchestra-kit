@@ -1,0 +1,104 @@
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { listTranscripts, StepTranslator, transcriptPath } from '../lib/dispatch-hub/antigravity.mjs';
+import { applyEvent, buildSnapshot, createState } from '../lib/dispatch-hub/reducer.mjs';
+import { normalizeEvent } from '../lib/dispatch-hub/schema.mjs';
+import { makeTempDir, removeDir } from './helpers/tmp.mjs';
+
+const SUB_CONV = '11111111-2222-3333-4444-555555555555';
+const enc = (v) => JSON.stringify(v);
+
+export function sampleSteps() {
+  return [
+    { step_index: 0, type: 'USER_INPUT', created_at: '2026-01-01T00:00:00Z', content: '<USER_REQUEST>\nBuild the thing\n</USER_REQUEST>\n<ADDITIONAL_METADATA>x</ADDITIONAL_METADATA>' },
+    {
+      step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-01-01T00:00:01Z', model: 'model-a', input_tokens: 100, cache_read_tokens: 400, output_tokens: 20,
+      tool_calls: [
+        { name: 'update_steps', args: { steps: enc([{ title: 'Plan', status: 'done' }, { title: 'Build', status: 'in_progress' }, { title: 'Ship', status: 'pending' }]) } },
+        { name: 'update_focus', args: { focus: enc('Building') } },
+        { name: 'read_file', args: { Path: enc('C:\\x\\skills\\skill-dispatcher\\SKILL.md') } },
+        { name: 'invoke_subagent', args: { Role: enc('Code Reviewer'), TypeName: enc('team-reviewer'), Model: enc('flash'), Prompt: enc('Review it') } },
+        { name: 'run_command', args: { CommandLine: enc('npm test'), toolSummary: enc('Run tests') } },
+      ],
+    },
+    { step_index: 2, type: 'GENERIC', created_at: '2026-01-01T00:00:02Z', content: 'OK' },
+    { step_index: 3, type: 'GENERIC', created_at: '2026-01-01T00:00:02Z', content: 'OK' },
+    { step_index: 4, type: 'GENERIC', created_at: '2026-01-01T00:00:02Z', content: 'file text' },
+    { step_index: 5, type: 'GENERIC', created_at: '2026-01-01T00:00:03Z', content: `Started subagent {"conversationId":"${SUB_CONV}"}` },
+    { step_index: 6, type: 'GENERIC', created_at: '2026-01-01T00:00:09Z', content: 'Command exited with code 1\nFAIL' },
+    { step_index: 7, type: 'USER_INPUT', source: 'SYSTEM', created_at: '2026-01-01T00:00:20Z', content: `[Message] sender=${SUB_CONV} priority=HIGH content=done` },
+    { step_index: 8, type: 'PLANNER_RESPONSE', created_at: '2026-01-01T00:00:21Z', model: 'model-a', input_tokens: 10, output_tokens: 5, tool_calls: [] },
+  ];
+}
+
+function foldSteps(steps) {
+  const tr = new StepTranslator({ sessionId: 'conv-1' });
+  const state = createState('conv-1');
+  for (const step of steps) {
+    for (const raw of tr.translate(step)) {
+      const ev = normalizeEvent(raw);
+      assert.ok(ev, `event rejected: ${JSON.stringify(raw)}`);
+      applyEvent(state, ev);
+    }
+  }
+  return buildSnapshot(state, { now: Date.parse('2026-01-01T00:00:30Z') });
+}
+
+describe('antigravity transcript adapter', () => {
+  test('derives plan, focus, bots, tools, skills and usage from steps', () => {
+    const snap = foldSteps(sampleSteps());
+    assert.equal(snap.session.title, 'Build the thing');
+    assert.equal(snap.session.phase, 'idle');
+    assert.deepEqual(snap.progress.items.map((i) => i.status), ['done', 'running', 'pending']);
+    assert.equal(snap.progress.focus, 'Building');
+    assert.equal(snap.skills.used[0].skill, 'skill-dispatcher');
+    assert.equal(snap.usage.requests, 2);
+    assert.equal(snap.usage.cacheRead, 400);
+
+    assert.equal(snap.tools.total, 5);
+    assert.equal(snap.tools.errors, 1);
+    const run = snap.tools.recent.find((t) => t.name === 'run_command');
+    assert.equal(run.ok, false);
+    assert.equal(run.summary, 'Run tests');
+    assert.ok(!snap.tools.recent.some((t) => t.name === 'update_steps'), 'quiet tools stay out of the recent list');
+
+    assert.equal(snap.bots.length, 1);
+    assert.equal(snap.bots[0].role, 'Code Reviewer');
+    assert.equal(snap.bots[0].tier, 'flash');
+    assert.equal(snap.bots[0].status, 'done');
+  });
+
+  test('a subagent stays running until its completion marker arrives', () => {
+    const steps = sampleSteps().filter((s) => s.step_index <= 6);
+    const snap = foldSteps(steps);
+    assert.equal(snap.bots[0].status, 'running');
+    assert.equal(snap.session.phase, 'running');
+  });
+
+  test('unknown or malformed steps are ignored', () => {
+    const tr = new StepTranslator({ sessionId: 'c' });
+    assert.deepEqual(tr.translate(null), []);
+    assert.deepEqual(tr.translate({ type: 'SOMETHING_ELSE' }), []);
+    assert.deepEqual(tr.translate({ type: 'GENERIC', content: 'orphan result' }), []);
+  });
+
+  test('listTranscripts orders conversations by recent activity', () => {
+    const app = makeTempDir();
+    try {
+      for (const [id, age] of [['old-conv', 3000], ['new-conv', 0]]) {
+        const file = transcriptPath(app, id);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, '{}\n');
+        const t = new Date(Date.now() - age);
+        fs.utimesSync(file, t, t);
+      }
+      fs.mkdirSync(path.join(app, 'brain', 'no-transcript'), { recursive: true });
+      assert.deepEqual(listTranscripts(app).map((x) => x.id), ['new-conv', 'old-conv']);
+      assert.deepEqual(listTranscripts(path.join(app, 'missing')), []);
+    } finally {
+      removeDir(app);
+    }
+  });
+});

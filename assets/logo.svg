@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Orchestra Kit">
+  <rect width="64" height="64" rx="14" fill="#1f2a44"/>
+  <circle cx="32" cy="17" r="7" fill="#5eead4"/>
+  <circle cx="16" cy="45" r="6" fill="#93c5fd"/>
+  <circle cx="48" cy="45" r="6" fill="#93c5fd"/>
+  <path d="M32 24 L16 39 M32 24 L48 39 M22 46 H42" stroke="#cbd5e1" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,51 @@
+{
+  "team-memory-session-start": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./skills/team-memory/scripts/hook-session-start.mjs",
+        "timeout": 10
+      }
+    ]
+  },
+  "team-memory-stop-capture": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./skills/team-memory/scripts/hook-stop-capture.mjs",
+        "timeout": 10
+      }
+    ]
+  },
+  "team-dispatch-telemetry": {
+    "enabled": false,
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/hook-telemetry.mjs PostToolUse",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "node ./scripts/hook-telemetry.mjs PostInvocation",
+        "timeout": 3
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/hook-telemetry.mjs Stop",
+        "timeout": 3
+      }
+    ]
+  }
+}

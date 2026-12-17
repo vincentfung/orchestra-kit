@@ -1,0 +1,15 @@
+{
+  "name": "orchestra-kit",
+  "displayName": "Orchestra Kit",
+  "version": "1.0.0",
+  "description": "Run multi-step work as a small team of bots: layered delegation with independent reviewers, a skill dispatcher that scans the skills installed on this machine before routing subtasks, cross-agent shared memory, and a live dispatch panel in the right-hand side pane.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "vincent"
+  },
+  "suggestedPrompts": [
+    "Use orchestra-kit to split this task, route each part to the best installed skill, and delegate it",
+    "Open the Orchestra Dispatch panel and show live task progress, bots and tool calls",
+    "Run an independent read-only review of the current diff with team-reviewer"
+  ]
+}

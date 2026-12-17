@@ -1,0 +1,26 @@
+{
+  "command": "node",
+  "args": [
+    "main.mjs"
+  ],
+  "env": {
+    "ORCHESTRA_KIT_PANEL_VERSION": "1.0.0"
+  },
+  "restart_policy": "always",
+  "display_name": "Orchestra Dispatch",
+  "description": "Live overview of the current task: step progress, active bots, tool calls, skill routing and shared memory status.",
+  "has_web_ui": true,
+  "agent_permissions": {
+    "allows_user_interactions": false
+  },
+  "ui_config": {
+    "display_name": "Orchestra Dispatch",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "Orchestra Dispatch"
+      }
+    ]
+  }
+}

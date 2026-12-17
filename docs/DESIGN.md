@@ -1,0 +1,55 @@
+# Orchestra Kit — Clean-Room Architecture & Dispatch Panel Design
+
+**Document Version**: `2026-12-16_V1.0`  
+**Package Version**: `1.0.0`  
+**Author / Licensor**: `vincent` (`MIT License with Commons Clause v1.0`, see `../LICENSE` and `../NOTICE`)
+
+---
+
+## 1. Clean-Room Scope & Provenance
+
+`orchestra-kit` `1.0.0` is a clean-room implementation authored from functional specifications without copying upstream source text or scripts:
+- **Retained self-authored core modules**: `skills/skill-dispatcher/`, `skills/team-memory/`, `agents/team-skill-router.md`, and their unit tests (`tests/skill-catalog.test.mjs`, `tests/team-memory.test.mjs`), unified under version `1.0.0`.
+- **Clean-room orchestration layer**: Minimal, Antigravity-native rewrites of `skills/orchestra-kit/` (`SKILL.md` + 5 focused references), `skills/external-delegation/`, `skills/team-handover/`, subagent roles (`team-reviewer`, `team-reviewer-deep`, `team-liaison`), `scripts/board.mjs`, `scripts/run-external.mjs`, `scripts/check-bundle.mjs`, and `scripts/build.mjs`.
+- **New Dispatch Telemetry & Sidecar UI**: `lib/dispatch-hub/`, `sidecars/dispatch-monitor/`, and `scripts/hook-telemetry.mjs`.
+
+## 2. Universal Dispatch Event Schema (v1)
+
+All telemetry producers emit normalized JSON objects (`v: 1`) validated by `lib/dispatch-hub/schema.mjs`:
+
+| Event `kind` | Payload Summary | Primary Producers |
+| --- | --- | --- |
+| `session.start` | `title`, `model`, `workspace` | Antigravity transcript adapter, external callers |
+| `session.phase` | `phase` (`running` \| `idle`) | Transcript adapter, `hook-telemetry.mjs` (`PostInvocation`/`Stop`) |
+| `plan.update` | `items: [{ title, status }]` (`pending\|running\|done\|failed\|skipped`) | Transcript `update_steps` call |
+| `plan.focus` | `text` | Transcript `update_focus` call |
+| `tool.start` / `tool.end` | `id`, `name`, `summary` (redacted), `ok`, `ms`, `quiet` | Transcript tool calls + `GENERIC` results, `hook-telemetry.mjs` |
+| `bot.start` / `bot.end` | `id`, `role`, `type`, `tier`, `task`, `external`, `ok`, `note` | Transcript `invoke_subagent`/`run_workflow`, `run-external.mjs` |
+| `skill.assign` | `skill`, `subtask` | Transcript `read_file` on `SKILL.md`, explicit `POST /api/events` |
+| `usage` | `model`, `input`, `cacheRead`, `output` | Transcript `PLANNER_RESPONSE` usage counters |
+| `board.snapshot` | `goal`, `tasks` (`id`, `title`, `status`, `role`, `tier`, `owner`) | `scripts/board.mjs` (`init`, `add`, `start`, `update`) |
+| `note` | `text` | Explicit agent/user notes |
+
+`lib/dispatch-hub/reducer.mjs` folds events per session into a bounded snapshot (`RECENT_TOOLS = 200`, `staleAfterMs = 180_000`) and exposes `progress`, `bots`, `tools`, `skills`, `board`, `usage`, `memory`, and `notes`.
+
+## 3. Multi-Source Collection & Universal Agent Hub
+
+`lib/dispatch-hub/hub.mjs` aggregates three non-intrusive data sources without modifying host binaries:
+1. **Antigravity Transcript Tail (`antigravity.mjs`)**: Incremental byte-offset reader (`JsonlTail` in `store.mjs`, capped initial tail for files > 64 MiB) mapping `USER_INPUT`, `PLANNER_RESPONSE` (`tool_calls` + token counts), `GENERIC` step results, and `sender=<uuid>` subagent completion markers.
+2. **Local Event NDJSON Store (`store.mjs`)**: Appends validated events to `$ORCHESTRA_KIT_HOME/telemetry/events/<session>.ndjson` (default `~/.orchestra-kit/telemetry/events/`) written by `board.mjs`, `run-external.mjs`, `hook-telemetry.mjs`, or `POST /api/events`.
+3. **Catalog & Memory Counts**: Periodically refreshes `skill-catalog.json` count and `~/.agents/memory` (`curated` vs `inbox`) counts every 10 seconds.
+
+To avoid double-counting tool calls when the transcript adapter is active on Antigravity, `team-dispatch-telemetry` ships with `"enabled": false` in `hooks.json` and is meant for hosts or modes without a readable transcript.
+
+## 4. Sidecar UI, Anti-Overlap & Security Boundaries
+
+### 4.1 Native Coexistence & Anti-Overlap
+- **Host-managed Auxiliary Pane**: `sidecars/dispatch-monitor/sidecar.json` declares `has_web_ui: true` with `entrypoint: "SIDECAR_UI_ENTRYPOINT_AUX_PANE"`. Antigravity renders the panel inside its own right-hand split/tabbed container rather than as an injected `position: fixed` overlay, eliminating pixel collision with `agy-powertools` or native sidebars.
+- **Visual Differentiation & Theme Inheritance**: `panel.html` marks `[data-st-dispatch-root="panel"]`, uses a 4px teal header accent (`--st-accent: #14b8a6`), and falls back cleanly on standard semantic CSS custom properties (`--background`, `--foreground`, `--card`, `--border`, `--muted-foreground`, `--success`, `--warning`, `--error`).
+- **General-Agent Portability**: Running `npm run panel` starts the same loopback server (`port: 0`) with an auto-generated bearer token URL for browser or IDE webview viewing from Claude Code, Codex, or CLI workflows.
+
+### 4.2 Security Model
+- **Loopback & Host Guard**: Binds strictly to `127.0.0.1` and verifies `req.headers.host` matches `127.0.0.1:<port>`, `localhost:<port>`, or `[::1]:<port>` (`403` otherwise) to prevent DNS rebinding.
+- **Constant-Time Token Auth**: Every `/api/*` route checks `x-sidecar-token` or `?token=` against `ANTIGRAVITY_SIDECAR_UI_TOKEN` (or random 18-byte `base64url` token) using `crypto.timingSafeEqual`.
+- **Strict CSP & Safe DOM**: `GET /` serves `Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'`. `panel.html` constructs all nodes with `document.createElement` and `textContent` — zero `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, or `eval`.
+- **Secret Redaction**: `schema.mjs` redacts API keys, Bearer/Basic headers, and `token=`/`password=` assignments before storing event summaries or logs.

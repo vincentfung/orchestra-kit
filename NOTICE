@@ -1,0 +1,29 @@
+Orchestra Kit (orchestra-kit) 1.0.0
+Copyright (c) 2026 vincent
+
+Provenance
+----------
+This version is an independent implementation. It was written from a
+functional specification (see docs/DESIGN.md) rather than by editing the
+source text of an earlier project. Skill prose, scripts, data formats, file
+names and the dispatch panel are original to this repository.
+
+Earlier releases of this plugin (the 0.x line, last tag v0.9.0-agy.1) were
+adapted from interjc/subagent-team-skills by Justin Chen and remain under
+that project's license (MIT with Commons Clause v1.0, Copyright (c) 2026
+Justin Chen). Nothing in this tree is distributed under, or relicensed from,
+that earlier work.
+
+License text
+------------
+The LICENSE file uses the published "Commons Clause" License Condition v1.0
+(a public standard text from commonsclause.com) on top of the MIT License.
+The Licensor and copyright holder named in it is vincent.
+
+Host interfaces
+---------------
+The dispatch panel talks to Google Antigravity only through its documented,
+user-visible extension points: plugin.json, hooks.json and sidecar.json
+(auxiliary-pane web view). It does not modify, patch or inject into the
+Antigravity application, and it does not read or write any other plugin's
+files or settings.
