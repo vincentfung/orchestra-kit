@@ -1,8 +1,14 @@
 # Orchestra Kit (`orchestra-kit`)
 
-**Version**: `1.3.0` · **Author**: `vincent` · **License**: MIT License with Commons Clause v1.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE))
+**English** · [简体中文](README.zh-CN.md) · **Version**: `1.3.0` · **Author**: `vincent` · **License**: MIT License with Commons Clause v1.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE))
 
 A clean-room Antigravity orchestration plugin uniting four capabilities into a single zero-dependency Node.js (>= 22) bundle:
+
+<p align="center">
+  <img src="docs/images/orchestra-architecture.jpg" width="32%" alt="Orchestra Kit coordinating subagents from the Director session" />
+  <img src="docs/images/order-export-workflow.jpg" width="32%" alt="Parallel frontend/backend split with independent review" />
+  <img src="docs/images/dispatch-panel-preview.jpg" width="32%" alt="Orchestra Dispatch live panel showing plan, bots, tools, and memory" />
+</p>
 
 1. **Bot Team Orchestration (`skills/orchestra-kit`, `skills/external-delegation`, `skills/team-handover`, `agents/`)**
    - Role- and tier-based delegation (`Director`, `Specialist`, `Worker`, `Reviewer`, `Liaison`, `External`) with four bundled subagents: `team-reviewer`, `team-reviewer-deep`, `team-liaison`, and `team-skill-router`.
