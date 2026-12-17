@@ -11,7 +11,7 @@ const token = (env.ANTIGRAVITY_SIDECAR_UI_TOKEN || '').trim();
 const panel = await startServer({
   port: Number.isInteger(port) && port > 0 && port < 65536 ? port : 0,
   token,
-  version: env.ORCHESTRA_KIT_PANEL_VERSION || '1.0.0',
+  version: env.ORCHESTRA_KIT_PANEL_VERSION || '1.0.1',
   env,
 });
 

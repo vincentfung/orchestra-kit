@@ -99,11 +99,15 @@ export function installBundle(out, { installDir = null, force = false, env = pro
   const stage = `${target}.staging-${process.pid}`;
   fs.rmSync(stage, { recursive: true, force: true });
   copyTree(out, stage);
-  fs.rmSync(target, { recursive: true, force: true });
+  try {
+    fs.rmSync(target, { recursive: true, force: true });
+  } catch (e) {
+    if (!e || !['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY'].includes(e.code)) throw e;
+  }
   try {
     fs.renameSync(stage, target);
   } catch (e) {
-    if (e && ['EPERM', 'EACCES', 'EXDEV'].includes(e.code)) {
+    if (e && ['EBUSY', 'EPERM', 'EACCES', 'EXDEV', 'ENOTEMPTY', 'EEXIST'].includes(e.code)) {
       copyTree(stage, target);
       fs.rmSync(stage, { recursive: true, force: true });
     } else throw e;

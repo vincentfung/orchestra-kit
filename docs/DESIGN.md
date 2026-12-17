@@ -1,7 +1,7 @@
 # Orchestra Kit — Clean-Room Architecture & Dispatch Panel Design
 
 **Document Version**: `2026-12-16_V1.0`  
-**Package Version**: `1.0.0`  
+**Package Version**: `1.0.1`  
 **Author / Licensor**: `vincent` (`MIT License with Commons Clause v1.0`, see `../LICENSE` and `../NOTICE`)
 
 ---
@@ -49,7 +49,7 @@ To avoid double-counting tool calls when the transcript adapter is active on Ant
 - **General-Agent Portability**: Running `npm run panel` starts the same loopback server (`port: 0`) with an auto-generated bearer token URL for browser or IDE webview viewing from Claude Code, Codex, or CLI workflows.
 
 ### 4.2 Security Model
-- **Loopback & Host Guard**: Binds strictly to `127.0.0.1` and verifies `req.headers.host` matches `127.0.0.1:<port>`, `localhost:<port>`, or `[::1]:<port>` (`403` otherwise) to prevent DNS rebinding.
+- **Loopback & Host Guard**: Binds strictly to `127.0.0.1` and accepts loopback `Host` headers (`127.0.0.1`, `localhost`, `[::1]`, or `*.localhost` on any proxy port) or requests presenting the valid sidecar token (`403` otherwise) to prevent DNS rebinding while supporting host reverse proxies.
 - **Constant-Time Token Auth**: Every `/api/*` route checks `x-sidecar-token` or `?token=` against `ANTIGRAVITY_SIDECAR_UI_TOKEN` (or random 18-byte `base64url` token) using `crypto.timingSafeEqual`.
 - **Strict CSP & Safe DOM**: `GET /` serves `Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'`. `panel.html` constructs all nodes with `document.createElement` and `textContent` — zero `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, or `eval`.
 - **Secret Redaction**: `schema.mjs` redacts API keys, Bearer/Basic headers, and `token=`/`password=` assignments before storing event summaries or logs.

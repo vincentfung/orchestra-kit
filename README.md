@@ -1,6 +1,6 @@
 # Orchestra Kit (`orchestra-kit`)
 
-**Version**: `1.0.0` · **Author**: `vincent` · **License**: MIT License with Commons Clause v1.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE))
+**Version**: `1.0.1` · **Author**: `vincent` · **License**: MIT License with Commons Clause v1.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE))
 
 A clean-room Antigravity orchestration plugin uniting four capabilities into a single zero-dependency Node.js (>= 22) bundle:
 

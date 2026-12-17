@@ -95,9 +95,18 @@ describe('dispatch hub HTTP and SSE server', () => {
       const preloadRes = await fetch(`${panel.origin}/preload.js`);
       assert.equal(preloadRes.status, 200);
 
-      // Host header guard rejects non-loopback Host
-      const badHost = await rawHttpGet(panel.port, '/healthz', { Host: 'evil.example:8080' });
-      assert.equal(badHost.status, 403);
+      // Host header guard allows proxied loopback hosts and tokenized requests, rejects external Host
+      for (const h of ['127.0.0.1:5387', 'localhost:9999', 'dispatch.localhost:443']) {
+        const okProxy = await rawHttpGet(panel.port, '/', { Host: h });
+        assert.equal(okProxy.status, 200, `expected 200 for Host ${h}`);
+      }
+      const okTokenHost = await rawHttpGet(panel.port, `/?token=${encodeURIComponent(panel.token)}`, { Host: 'sidecar.internal' });
+      assert.equal(okTokenHost.status, 200);
+
+      const badHostHealth = await rawHttpGet(panel.port, '/healthz', { Host: 'evil.example:8080' });
+      assert.equal(badHostHealth.status, 403);
+      const badHostRoot = await rawHttpGet(panel.port, '/', { Host: 'evil.example:8080' });
+      assert.equal(badHostRoot.status, 403);
 
       // /api/* requires token
       const unauth = await fetch(`${panel.origin}/api/snapshot`);
