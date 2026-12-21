@@ -1,8 +1,8 @@
 {
   "name": "orchestra-kit",
-  "version": "1.3.0",
+  "version": "2.0.0-alpha.1",
   "private": true,
-  "description": "Antigravity plugin: bot-team delegation, skill dispatcher, shared memory and a live dispatch panel.",
+  "description": "Multi-host clean-room orchestration plugin: bot-team delegation, skill dispatcher, cross-agent shared memory, MCP server, and host-scoped live dispatch panel.",
   "license": "SEE LICENSE IN LICENSE",
   "author": "vincent",
   "type": "module",
@@ -13,7 +13,12 @@
     "test": "node --test tests/*.test.mjs",
     "check": "node scripts/check-bundle.mjs",
     "build": "node scripts/build.mjs",
+    "build:all": "node scripts/build.mjs --target all",
     "install:agy": "node scripts/build.mjs --install",
+    "install:codex": "node scripts/install.mjs --host codex",
+    "install:zcode": "node scripts/install.mjs --host zcode",
+    "install:dsh": "node scripts/install.mjs --host dsh",
+    "install:all": "node scripts/install.mjs --host all",
     "panel": "node sidecars/dispatch-monitor/main.mjs"
   }
 }

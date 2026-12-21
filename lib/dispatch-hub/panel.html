@@ -328,6 +328,7 @@ body {
       noBots: 'No bots started yet.', noTools: 'No tool calls yet.', external: 'external',
       catalog: 'skills indexed', used: 'used this session', memory: 'memory', curated: 'mine',
       inbox: 'pending', tokens: 'tokens', cache: 'cached', requests: 'requests', offline: 'Reconnecting\u2026',
+      authNeeded: 'Access token required. Open the full URL with ?token=... printed by Orchestra Dispatch.',
       session: 'Session', updated: 'updated', host: 'host',
       memoryTitle: 'Memory', memTabSession: 'Session', memTabCurated: 'Mine', memTabInbox: 'Pending',
       memInjected: 'index injected', memNotInjected: 'no hook signal', memReadCount: 'Read',
@@ -366,6 +367,7 @@ body {
       noBots: '\u5c1a\u672a\u542f\u52a8\u673a\u5668\u4eba\u3002', noTools: '\u6682\u65e0\u5de5\u5177\u8c03\u7528\u3002', external: '\u5916\u90e8',
       catalog: '\u4e2a\u6280\u80fd\u5df2\u7d22\u5f15', used: '\u672c\u4f1a\u8bdd\u5df2\u7528', memory: '\u8bb0\u5fc6', curated: '\u6211\u7684',
       inbox: '\u5f85\u6574\u7406', tokens: '\u4ee4\u724c', cache: '\u7f13\u5b58', requests: '\u8bf7\u6c42', offline: '\u6b63\u5728\u91cd\u8fde\u2026',
+      authNeeded: '\u9700\u8981\u8bbf\u95ee\u4ee4\u724c\uff1a\u8bf7\u4f7f\u7528\u542f\u52a8\u547d\u4ee4\u8f93\u51fa\u7684\u5b8c\u6574\u5730\u5740\uff08\u542b ?token=...\uff09\u6253\u5f00\u9762\u677f\u3002',
       session: '\u4f1a\u8bdd', updated: '\u66f4\u65b0', host: '\u5bbf\u4e3b',
       memoryTitle: '\u8bb0\u5fc6', memTabSession: '\u672c\u4f1a\u8bdd', memTabCurated: '\u6211\u7684', memTabInbox: '\u5f85\u6574\u7406',
       memInjected: '\u542f\u52a8\u5df2\u6ce8\u5165\u7d22\u5f15', memNotInjected: '\u672a\u68c0\u6d4b\u6ce8\u5165', memReadCount: '\u5df2\u8bfb',
@@ -536,6 +538,7 @@ body {
   var selected = '';
   var sessions = [];
   var online = false;
+  var authError = false;
   var lastJson = '';
   var lastSnap = null;
 
@@ -1076,7 +1079,8 @@ body {
     } else if (s.title) {
       nodes.push(el('div', { 'class': 'st-sub', title: s.title, text: s.title }));
     }
-    if (!online) nodes.push(el('div', { 'class': 'st-offline', text: t('offline') }));
+    if (authError) nodes.push(el('div', { 'class': 'st-offline', text: t('authNeeded') }));
+    else if (!online) nodes.push(el('div', { 'class': 'st-offline', text: t('offline') }));
     return el('div', { 'class': 'st-head' }, nodes);
   }
 
@@ -1371,6 +1375,7 @@ body {
   }
 
   function onSnapshot(snap) {
+    authError = false;
     var key = JSON.stringify(snap, function (k, v) { return k === 'generatedAt' ? undefined : v; });
     var changed = key !== lastJson;
     lastJson = key;
@@ -1406,14 +1411,22 @@ body {
   function pollOnce() {
     if (online && source && source.readyState === 1) return;
     fetch('/api/snapshot?' + query(), { headers: headers() })
-      .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+      .then(function (r) {
+        if (r.status === 401 || r.status === 403) authError = true;
+        if (!r.ok) throw new Error(String(r.status));
+        authError = false;
+        return r.json();
+      })
       .then(function (snap) { online = false; onSnapshot(snap); })
       .catch(function () { if (lastSnap) { online = false; render(lastSnap); } });
   }
 
   function loadSessions() {
     fetch('/api/sessions?' + query(), { headers: headers() })
-      .then(function (r) { return r.ok ? r.json() : { sessions: [] }; })
+      .then(function (r) {
+        if (r.status === 401 || r.status === 403) authError = true;
+        return r.ok ? r.json() : { sessions: [] };
+      })
       .then(function (d) { sessions = d.sessions || []; if (lastSnap) render(lastSnap); })
       .catch(function () { /* keep previous list */ });
   }

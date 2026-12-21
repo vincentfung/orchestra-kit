@@ -28,7 +28,7 @@ describe('license attribution and clean-room bundle checks', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugin.json'), 'utf8'));
     assert.equal(manifest.name, 'orchestra-kit');
     assert.equal(manifest.displayName, 'Orchestra Kit');
-    assert.equal(manifest.version, '1.3.0');
+    assert.equal(manifest.version, '2.0.0-alpha.1');
     assert.equal(manifest.author.name, 'vincent');
 
     for (const entry of fs.readdirSync(path.join(ROOT, 'skills'), { withFileTypes: true })) {

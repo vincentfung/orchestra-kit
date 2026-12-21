@@ -4,7 +4,7 @@ description: Unified skill discovery and subtask routing. Scans the host machine
 license: MIT with Commons Clause v1.0 (see LICENSE)
 compatibility: Built for Antigravity, Claude Code, and Codex. Helper scripts require Node.js 22+ (24 or newer recommended).
 metadata:
-  version: "1.3.0"
+  version: "2.0.0-alpha.1"
 ---
 
 # Skill Dispatcher

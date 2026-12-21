@@ -1,0 +1,91 @@
+import { test, describe, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { dshSessionsDir, DshStepTranslator, listDshTranscripts, ZstdJsonlTail } from '../lib/adapters/transcripts/dsh.mjs';
+import { applyEvent, buildSnapshot, createState } from '../lib/dispatch-hub/reducer.mjs';
+import { normalizeEvent } from '../lib/dispatch-hub/schema.mjs';
+import { makeTempDir, removeDir } from './helpers/tmp.mjs';
+
+let tmp;
+
+before(() => {
+  tmp = makeTempDir('dsh-adapter-test-');
+});
+
+after(() => removeDir(tmp));
+
+describe('DeepSeekHarness (dsh) zstd v4 transcript adapter', () => {
+  test('dshSessionsDir and listDshTranscripts discover and sort session.v4.jsonl.zstd files', () => {
+    const customEnv = { DSH_HOME: path.join(tmp, 'dsh-home') };
+    assert.equal(dshSessionsDir(customEnv), path.join(path.resolve(customEnv.DSH_HOME), 'sessions'));
+
+    const sRoot = path.join(tmp, 'sessions');
+    const dirA = path.join(sRoot, '--ws-a--', 'session-11111111-1111-1111-1111-111111111111');
+    const dirB = path.join(sRoot, '--ws-b--', 'session-22222222-2222-2222-2222-222222222222');
+    fs.mkdirSync(dirA, { recursive: true });
+    fs.mkdirSync(dirB, { recursive: true });
+    const fA = path.join(dirA, 'session.v4.jsonl.zstd');
+    const fB = path.join(dirB, 'session.v4.jsonl.zstd');
+    fs.writeFileSync(fA, zlib.zstdCompressSync(Buffer.from('{"type":"session"}\n')));
+    fs.writeFileSync(fB, zlib.zstdCompressSync(Buffer.from('{"type":"session"}\n')));
+    fs.utimesSync(fA, new Date(1000), new Date(1000));
+    fs.utimesSync(fB, new Date(2000), new Date(2000));
+
+    const listed = listDshTranscripts(sRoot);
+    assert.deepEqual(listed.map((x) => x.id), [
+      '22222222-2222-2222-2222-222222222222',
+      '11111111-1111-1111-1111-111111111111',
+    ]);
+  });
+
+  test('ZstdJsonlTail and DshStepTranslator decode v4 records incrementally into reducer snapshot', () => {
+    const file = path.join(tmp, 'session-demo.jsonl.zstd');
+    const records1 = [
+      { type: 'session', version: 4, id: 'dsh-demo', createdAt: '2026-12-17T15:00:00Z', cwd: '/repo/demo' },
+      { type: 'request/context', time: '2026-12-17T15:00:01Z', data: { provider: 'deepseek', model: 'deepseek-chat' } },
+      { type: 'session/title', time: '2026-12-17T15:00:01Z', data: { title: 'Audit Orchestra Repo' } },
+      { type: 'turn/start', time: '2026-12-17T15:00:01Z', data: { turn: 1 } },
+      { type: 'user/message', time: '2026-12-17T15:00:01Z', data: { role: 'user', content: [{ type: 'text', text: 'Audit repo' }] } },
+      { type: 'tool/call', time: '2026-12-17T15:00:02Z', data: { callId: 'tc_1', name: 'read_file', arguments: JSON.stringify({ path: '/repo/.agents/skills/orchestra-kit/SKILL.md' }) } },
+      { type: 'tool/result', time: '2026-12-17T15:00:03Z', data: { message: { toolCallId: 'tc_1', isError: false } } },
+    ];
+    fs.writeFileSync(file, zlib.zstdCompressSync(Buffer.from(records1.map((r) => JSON.stringify(r)).join('\n') + '\n')));
+
+    const translator = new DshStepTranslator({ sessionId: 'dsh-demo' });
+    const state = createState('dsh-demo');
+    const tail = new ZstdJsonlTail(file, (rec) => {
+      for (const ev of translator.translate(rec)) {
+        const norm = normalizeEvent(ev);
+        if (norm) applyEvent(state, norm);
+      }
+    });
+
+    assert.equal(tail.poll(), 7);
+    assert.equal(tail.poll(), 0); // unchanged file does not re-emit
+
+    // Append second batch (tool error + usage + turn/end)
+    const records2 = [
+      ...records1,
+      { type: 'tool/call', time: '2026-12-17T15:00:04Z', data: { callId: 'tc_2', name: 'bash', arguments: JSON.stringify({ command: 'npm test' }) } },
+      { type: 'tool/result', time: '2026-12-17T15:00:05Z', data: { message: { toolCallId: 'tc_2', isError: true } } },
+      { type: 'assistant/message', time: '2026-12-17T15:00:06Z', data: { usage: { inputTokens: 120, cacheReadTokens: 40, outputTokens: 35 }, message: { content: 'Done audit' } } },
+      { type: 'turn/end', time: '2026-12-17T15:00:06Z', data: { turn: 1 } },
+    ];
+    fs.writeFileSync(file, zlib.zstdCompressSync(Buffer.from(records2.map((r) => JSON.stringify(r)).join('\n') + '\n')));
+    assert.equal(tail.poll(), 4);
+
+    const snap = buildSnapshot(state, { now: Date.parse('2026-12-17T15:00:10Z') });
+    assert.equal(snap.session.host, 'dsh');
+    assert.equal(snap.session.title, 'Audit Orchestra Repo');
+    assert.equal(snap.session.model, 'deepseek-chat');
+    assert.equal(snap.session.phase, 'idle');
+    assert.equal(snap.tools.total, 2);
+    assert.equal(snap.tools.errors, 1);
+    assert.equal(snap.skills.used[0].skill, 'orchestra-kit');
+    assert.equal(snap.usage.input, 120);
+    assert.equal(snap.usage.cacheRead, 40);
+    assert.equal(snap.usage.output, 35);
+  });
+});

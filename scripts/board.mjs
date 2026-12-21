@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { emitEvent } from '../lib/dispatch-hub/store.mjs';
-import { BOARD_STATUSES } from '../lib/dispatch-hub/schema.mjs';
+import { BOARD_STATUSES, sanitizeId } from '../lib/dispatch-hub/schema.mjs';
 
 export const ACTIVE = new Set(['doing', 'review']);
 
@@ -127,7 +127,11 @@ function nextId(board) {
 function publish(board, flags, env) {
   if (flags['no-publish'] || env.ORCHESTRA_KIT_NO_TELEMETRY === '1') return;
   try {
-    emitEvent({ kind: 'board.snapshot', host: 'board', goal: board.goal, tasks: board.tasks }, { env });
+    const scope = sanitizeId(env?.ORCHESTRA_KIT_HOST_SCOPE || flags?.host || '', '');
+    emitEvent(
+      { kind: 'board.snapshot', host: scope || 'board', goal: board.goal, tasks: board.tasks },
+      { env, hostScope: scope },
+    );
   } catch {
     // the panel is optional; never fail a board write because of it
   }

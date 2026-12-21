@@ -4,7 +4,7 @@ description: Hand well-specified bulk work (translations, mechanical refactors, 
 license: MIT with Commons Clause v1.0 (see LICENSE)
 compatibility: Needs Node.js 22 or newer and the target CLI already installed and signed in by the user.
 metadata:
-  version: "1.3.0"
+  version: "2.0.0-alpha.1"
 ---
 
 # External delegation

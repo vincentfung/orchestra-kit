@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { verifyTarget } from '../targets/index.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
@@ -171,7 +172,7 @@ function checkLicense(root, errors) {
 }
 
 function checkContent(root, errors) {
-  const personal = [/[A-Za-z]:\\Users\\(?!<|\.\.\.|%|\{|\$|name|user|you)[A-Za-z0-9._-]+\\/i, /\/home\/(?!<|\.\.\.|user|name|you)[a-z0-9._-]+\//i, /\/Users\/(?!<|\.\.\.|user|name|you)[A-Za-z0-9._-]+\//];
+  const personal = [/[A-Za-z]:\\+Users\\+(?!<|\.\.\.|%|\{|\$|name|user|you)[A-Za-z0-9._-]+\\+/i, /\/home\/(?!<|\.\.\.|user|name|you)[a-z0-9._-]+\//i, /\/Users\/(?!<|\.\.\.|user|name|you)[A-Za-z0-9._-]+\//];
   const secrets = [/AIza[0-9A-Za-z_-]{30,}/, /\bsk-[A-Za-z0-9]{20,}/, /\bgh[pousr]_[A-Za-z0-9]{30,}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/];
   for (const file of walk(root)) {
     if (!TEXT_EXT.has(path.extname(file).toLowerCase())) continue;
@@ -193,6 +194,12 @@ export function runChecks(root = path.resolve(HERE, '..')) {
   checkSkills(root, errors, license);
   checkAgents(root, errors);
   checkContent(root, errors);
+  return errors;
+}
+
+export function verifyTargetBundle(target, outDir) {
+  const errors = [...verifyTarget(target, outDir)];
+  if (fs.existsSync(outDir)) checkContent(outDir, errors);
   return errors;
 }
 

@@ -3,7 +3,7 @@ name: team-handover
 description: Leave multi-step work in a state that another agent or a later session can resume in minutes. Use before a session may end or be compacted, when handing work to another agent, when taking over unfinished work, or when the user states a decision or preference that should outlive the session.
 license: MIT with Commons Clause v1.0 (see LICENSE)
 metadata:
-  version: "1.3.0"
+  version: "2.0.0-alpha.1"
 ---
 
 # Team handover

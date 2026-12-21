@@ -1,17 +1,25 @@
 # Orchestra Kit — Clean-Room Architecture & Dispatch Panel Design
 
-**Document Version**: `2026-12-16_V1.3`  
-**Package Version**: `1.3.0`  
+**Document Version**: `2026-12-17_V2.0-alpha.1`  
+**Package Version**: `2.0.0-alpha.1`  
 **Author / Licensor**: `vincent` (`MIT License with Commons Clause v1.0`, see `../LICENSE` and `../NOTICE`)
 
 ---
 
-## 1. Clean-Room Scope & Provenance
+## 1. Clean-Room Scope & Multi-Host Decoupling (`v2.0.0-alpha.1`)
 
-`orchestra-kit` `1.0.0` is a clean-room implementation authored from functional specifications without copying upstream source text or scripts:
-- **Retained self-authored core modules**: `skills/skill-dispatcher/`, `skills/team-memory/`, `agents/team-skill-router.md`, and their unit tests (`tests/skill-catalog.test.mjs`, `tests/team-memory.test.mjs`), unified under version `1.0.0`.
-- **Clean-room orchestration layer**: Minimal, Antigravity-native rewrites of `skills/orchestra-kit/` (`SKILL.md` + 5 focused references), `skills/external-delegation/`, `skills/team-handover/`, subagent roles (`team-reviewer`, `team-reviewer-deep`, `team-liaison`), `scripts/board.mjs`, `scripts/run-external.mjs`, `scripts/check-bundle.mjs`, and `scripts/build.mjs`.
-- **New Dispatch Telemetry & Sidecar UI**: `lib/dispatch-hub/`, `sidecars/dispatch-monitor/`, and `scripts/hook-telemetry.mjs`.
+`orchestra-kit` `2.0.0-alpha.1` separates the host-neutral core from thin host adapters and per-target build emitters:
+- **Immutable shared core (`lib/dispatch-hub/`, `skills/`, `scripts/`)**: `schema.mjs` (idempotent tool counts + secret redaction), `reducer.mjs`, `store.mjs` (events partitioned under `$ORCHESTRA_KIT_HOME/telemetry/events/<host>/<session>.ndjson` + per-host `hub-<host>.lock`), `board.mjs`, `team-memory.mjs` + `auto-promote.mjs`, `skill-catalog.mjs`, `panel.html` + `icons.mjs`.
+- **Host adapters (`lib/adapters/`, `lib/mcp/`)**:
+  - Transcript tail adapters: `lib/dispatch-hub/antigravity.mjs` (Antigravity), `lib/adapters/transcripts/codex.mjs` (`codex-cli 0.174+` rollout JSONL), and `lib/adapters/transcripts/zcode.mjs` (Zcode `model-io-sess_*.jsonl`).
+  - Unified fail-open hook bridge (`lib/adapters/hook-bridge.mjs`, `scripts/hook-bridge.mjs`) supporting Antigravity (`injectSteps`), Codex/Zcode/DSH (`hookSpecificOutput`).
+  - Zero-dependency Stdio MCP server (`lib/mcp/server.mjs`) exposing `orchestra_board`, `orchestra_skill_route`, `orchestra_memory_slice`, `orchestra_memory_propose`, `orchestra_emit_event`, and `orchestra_panel_url` strictly bound to `--host`.
+- **Multi-target compiler (`templates/agents/` + `targets/`)**: Emits native packages for **Antigravity** (`dist/antigravity/orchestra-kit/`), **Codex** (`dist/codex/orchestra-kit/`), **Zcode** (`dist/zcode/orchestra-kit/`), and **DeepSeekHarness** (`dist/dsh/dsh-plugin-orchestra-kit/`, Cordis ESM plugin).
+
+## 1.1 Strict Host-Scoped Panel Isolation
+
+- Panels **never mix sessions across hosts**: `createHub({ hostScope })` and `startServer({ hostScope })` discover only the bound host's transcript adapter and `events/<host>/` stream, reject mismatched foreign `host` writes on `POST /api/events`, and filter `Session` memory captures to `agent === hostScope`.
+- Cross-agent shared memory (`~/.agents/memory/` `Mine` & `Pending` views) remains shared across hosts and protected by `.write.lock` before auto-promote cooldown evaluation.
 
 ## 2. Universal Dispatch Event Schema (v1)
 
