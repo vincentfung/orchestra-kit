@@ -244,7 +244,7 @@ export function withGitAskPass(token, fn, env = process.env) {
   }
 }
 
-function runGit(args, { cwd, env = process.env, timeoutMs = 25_000 } = {}) {
+function runGit(args, { cwd, env = process.env, timeoutMs = 45_000 } = {}) {
   const res = spawnSync('git', args, {
     cwd,
     env: { ...env, GIT_TERMINAL_PROMPT: '0' },
@@ -283,7 +283,7 @@ export function checkGhAvailable(env = process.env) {
   const res = spawnSync('gh', ['auth', 'status'], {
     env,
     encoding: 'utf8',
-    timeout: 5000,
+    timeout: 20_000,
     windowsHide: true,
   });
   return res.status === 0;
@@ -316,7 +316,7 @@ export function verifyPrivateRemote(remoteUrl, {
   const ghRes = spawnSync('gh', ['repo', 'view', slug, '--json', 'isPrivate'], {
     env,
     encoding: 'utf8',
-    timeout: 8000,
+    timeout: 25_000,
     windowsHide: true,
   });
   if (ghRes.status === 0) {
@@ -554,7 +554,7 @@ function ensureLocalRepo(storeDir, remoteUrl, branch, env) {
   }
 }
 
-export function syncPull({ storeDir = null, env = process.env, timeoutMs = 15_000 } = {}) {
+export function syncPull({ storeDir = null, env = process.env, timeoutMs = 30_000 } = {}) {
   const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
   const loaded = loadSyncConfig(env);
   const cfg = loaded.config;
@@ -660,7 +660,7 @@ export function syncPull({ storeDir = null, env = process.env, timeoutMs = 15_00
   }
 }
 
-export function syncPush({ storeDir = null, env = process.env, message = '', timeoutMs = 25_000 } = {}) {
+export function syncPush({ storeDir = null, env = process.env, message = '', timeoutMs = 45_000 } = {}) {
   const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
   const loaded = loadSyncConfig(env);
   const cfg = loaded.config;
@@ -845,7 +845,7 @@ export function setupSync({
     const createRes = spawnSync('gh', ['repo', 'create', repoName || DEFAULT_SYNC_REPO, '--private'], {
       env,
       encoding: 'utf8',
-      timeout: 20_000,
+      timeout: 30_000,
       windowsHide: true,
     });
     if (createRes.status !== 0 && !/already exists/i.test(createRes.stderr)) {
@@ -854,7 +854,7 @@ export function setupSync({
     const viewRes = spawnSync('gh', ['repo', 'view', repoName || DEFAULT_SYNC_REPO, '--json', 'url,isPrivate'], {
       env,
       encoding: 'utf8',
-      timeout: 10_000,
+      timeout: 25_000,
       windowsHide: true,
     });
     if (viewRes.status === 0) {
