@@ -4,9 +4,10 @@
 // Task board for a multi-bot job: cards, owners, file leases, dependencies.
 //
 //   node scripts/board.mjs init [--goal "text"]
-//   node scripts/board.mjs add --title "t" [--role worker] [--tier standard] [--deps T1,T2] [--files a,b/] [--done-when "cmd"]
+//   node scripts/board.mjs add --title "t" [--role worker] [--tier standard] [--deps T1,T2] [--files a,b/] [--done-when "cmd"] [--subtasks "a|b|c"]
 //   node scripts/board.mjs start <id> [--owner name] [--force]
-//   node scripts/board.mjs update <id> [--status s] [--note "t"] [--owner name]
+//   node scripts/board.mjs update <id> [--status s] [--note "t"] [--owner name] [--subtasks "a|b"]
+//   node scripts/board.mjs subtask <taskId> (--add "title" [--status s] | --id <S1> [--status s] [--title "t"])
 //   node scripts/board.mjs list [--json]
 //   node scripts/board.mjs check
 //
@@ -17,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { defaultSession, emitEvent } from '../lib/dispatch-hub/store.mjs';
-import { BOARD_STATUSES, sanitizeId } from '../lib/dispatch-hub/schema.mjs';
+import { BOARD_STATUSES, SUBTASK_STATUSES, sanitizeId } from '../lib/dispatch-hub/schema.mjs';
 import { resolveActiveCodexSession } from '../lib/adapters/transcripts/codex.mjs';
 
 export const ACTIVE = new Set(['doing', 'review']);
@@ -25,7 +26,56 @@ export const ACTIVE = new Set(['doing', 'review']);
 const VALUE_FLAGS = new Set([
   'goal', 'title', 'role', 'tier', 'deps', 'files', 'done-when',
   'owner', 'status', 'note', 'project', 'file', 'host', 'session',
+  'subtasks', 'add', 'id',
 ]);
+
+function nextSubtaskId(subtasks = []) {
+  const max = subtasks.reduce((m, s) => Math.max(m, Number(/^S(\d+)$/i.exec(s?.id || '')?.[1] || 0)), 0);
+  return `S${max + 1}`;
+}
+
+export function parseSubtasksInput(raw, now = new Date().toISOString()) {
+  if (!raw) return [];
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parseSubtasksInput(parsed, now);
+      } catch {
+        // fall through to pipe-delimited parsing
+      }
+    }
+    return trimmed
+      .split('|')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 20)
+      .map((title, idx) => ({ id: `S${idx + 1}`, title, status: 'todo', updatedAt: now }));
+  }
+  if (Array.isArray(raw)) {
+    const out = [];
+    for (let i = 0; i < raw.length && out.length < 20; i += 1) {
+      const item = raw[i];
+      if (typeof item === 'string' && item.trim()) {
+        out.push({ id: `S${out.length + 1}`, title: item.trim(), status: 'todo', updatedAt: now });
+      } else if (item && typeof item === 'object' && typeof item.title === 'string' && item.title.trim()) {
+        const st = SUBTASK_STATUSES.has(String(item.status || '').toLowerCase())
+          ? String(item.status).toLowerCase()
+          : 'todo';
+        out.push({
+          id: sanitizeId(item.id, `S${out.length + 1}`),
+          title: item.title.trim(),
+          status: st,
+          updatedAt: item.updatedAt || now,
+        });
+      }
+    }
+    return out;
+  }
+  return [];
+}
 
 export function parseArgs(argv) {
   const positional = [];
@@ -227,6 +277,7 @@ export function run(argv, { cwd = process.cwd(), env = process.env, out = (s) =>
         deps,
         files: csv(flags.files).map(normPath),
         doneWhen: typeof flags['done-when'] === 'string' ? flags['done-when'] : '',
+        subtasks: parseSubtasksInput(flags.subtasks, now),
         notes: [],
         createdAt: now,
         updatedAt: now,
@@ -256,11 +307,55 @@ export function run(argv, { cwd = process.cwd(), env = process.env, out = (s) =>
       task.status = status;
       if (typeof flags.owner === 'string') task.owner = flags.owner;
       if (typeof flags.note === 'string' && flags.note.trim()) task.notes.push(flags.note.trim());
+      if (typeof flags.subtasks === 'string' && flags.subtasks.trim()) {
+        task.subtasks = parseSubtasksInput(flags.subtasks, now);
+      }
       task.updatedAt = now;
       saveBoard(file, board);
       publish(board, flags, env, cwd);
       out(asJson ? JSON.stringify(task) : `${task.id} ${task.status}`);
       return 0;
+    }
+    if (cmd === 'subtask') {
+      const id = positional[1];
+      const task = board.tasks.find((t) => t.id === id);
+      if (!task) return fail(`unknown card: ${id ?? '(missing id)'}`);
+      if (!Array.isArray(task.subtasks)) task.subtasks = [];
+      if (typeof flags.add === 'string' && flags.add.trim()) {
+        const st = typeof flags.status === 'string' ? flags.status.toLowerCase() : 'todo';
+        if (!SUBTASK_STATUSES.has(st)) return fail(`invalid subtask status: ${flags.status}`);
+        const sub = {
+          id: typeof flags.id === 'string' && flags.id.trim() ? sanitizeId(flags.id.trim(), nextSubtaskId(task.subtasks)) : nextSubtaskId(task.subtasks),
+          title: flags.add.trim(),
+          status: st,
+          updatedAt: now,
+        };
+        task.subtasks.push(sub);
+        task.updatedAt = now;
+        saveBoard(file, board);
+        publish(board, flags, env, cwd);
+        out(asJson ? JSON.stringify(task) : `${task.id}.${sub.id} ${sub.status}`);
+        return 0;
+      }
+      if (typeof flags.id === 'string' && flags.id.trim()) {
+        const sub = task.subtasks.find((s) => s.id === flags.id.trim());
+        if (!sub) return fail(`unknown subtask: ${id}.${flags.id}`);
+        if (typeof flags.status === 'string') {
+          const st = flags.status.toLowerCase();
+          if (!SUBTASK_STATUSES.has(st)) return fail(`invalid subtask status: ${flags.status}`);
+          sub.status = st;
+        }
+        if (typeof flags.title === 'string' && flags.title.trim()) {
+          sub.title = flags.title.trim();
+        }
+        sub.updatedAt = now;
+        task.updatedAt = now;
+        saveBoard(file, board);
+        publish(board, flags, env, cwd);
+        out(asJson ? JSON.stringify(task) : `${task.id}.${sub.id} ${sub.status}`);
+        return 0;
+      }
+      return fail('subtask needs --add "<title>" or --id <S1>');
     }
     return fail(`unknown command: ${cmd}`);
   } catch (e) {

@@ -8,47 +8,122 @@
 <style>
 :root {
   color-scheme: light dark;
-  --st-accent: #14b8a6;
-  --st-bg: var(--background, #ffffff);
-  --st-fg: var(--foreground, #1f2328);
-  --st-card: var(--card, rgba(127, 127, 127, 0.07));
-  --st-border: var(--border, rgba(127, 127, 127, 0.28));
-  --st-muted: var(--muted-foreground, #6b7280);
-  --st-ok: var(--success, #16a34a);
-  --st-warn: var(--warning, #d97706);
-  --st-err: var(--error, #dc2626);
+  --st-accent: #2dd4bf;
+  --st-bg: #0f1115;
+  --st-card: #171a21;
+  --st-surface-2: #1e222b;
+  --st-border: rgba(255, 255, 255, 0.11);
+  --st-fg: #e6edf3;
+  --st-muted: #94a3b8;
+  --st-ok: #4ade80;
+  --st-warn: #fbbf24;
+  --st-err: #f87171;
+  --st-ring: #60a5fa;
+  --st-shadow: none;
   --st-cat-all: var(--st-accent);
-  --st-cat-user: #a78bfa;
-  --st-cat-feedback: #f59e0b;
-  --st-cat-project: #14b8a6;
+  --st-cat-user: #c4b5fd;
+  --st-cat-feedback: #fcd34d;
+  --st-cat-project: #2dd4bf;
   --st-cat-reference: #60a5fa;
 }
+/* Dark theme: Carbon Slate */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --st-bg: #0f1115;
+  --st-card: #171a21;
+  --st-surface-2: #1e222b;
+  --st-border: rgba(255, 255, 255, 0.11);
+  --st-fg: #e6edf3;
+  --st-muted: #94a3b8;
+  --st-accent: #2dd4bf;
+  --st-ok: #4ade80;
+  --st-warn: #fbbf24;
+  --st-err: #f87171;
+  --st-ring: #60a5fa;
+  --st-shadow: none;
+  --st-cat-all: var(--st-accent);
+  --st-cat-user: #c4b5fd;
+  --st-cat-feedback: #fcd34d;
+  --st-cat-project: #2dd4bf;
+  --st-cat-reference: #60a5fa;
+}
+/* Light theme: Crisp Porcelain */
+html[data-theme="light"] {
+  color-scheme: light;
+  --st-bg: #f8fafc;
+  --st-card: #ffffff;
+  --st-surface-2: #f1f5f9;
+  --st-border: rgba(15, 23, 42, 0.12);
+  --st-fg: #0f172a;
+  --st-muted: #475569;
+  --st-accent: #0d9488;
+  --st-ok: #16a34a;
+  --st-warn: #b45309;
+  --st-err: #dc2626;
+  --st-ring: #2563eb;
+  --st-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --st-cat-all: var(--st-accent);
+  --st-cat-user: #7c3aed;
+  --st-cat-feedback: #b45309;
+  --st-cat-project: #0d9488;
+  --st-cat-reference: #2563eb;
+}
+/* Honor host-injected surface vars while keeping adaptive high-contrast accents */
+html[data-theme-source="host"] {
+  --st-bg: var(--background, var(--vscode-editor-background, #0f1115));
+  --st-fg: var(--foreground, var(--vscode-editor-foreground, #e6edf3));
+  --st-card: var(--card, var(--vscode-sideBar-background, rgba(127, 127, 127, 0.07)));
+  --st-border: var(--border, var(--vscode-panel-border, rgba(127, 127, 127, 0.24)));
+  --st-muted: var(--muted-foreground, var(--vscode-descriptionForeground, #94a3b8));
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --st-bg: #f8fafc;
+    --st-card: #ffffff;
+    --st-surface-2: #f1f5f9;
+    --st-border: rgba(15, 23, 42, 0.12);
+    --st-fg: #0f172a;
+    --st-muted: #475569;
+    --st-accent: #0d9488;
+    --st-ok: #16a34a;
+    --st-warn: #b45309;
+    --st-err: #dc2626;
+    --st-ring: #2563eb;
+    --st-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --st-cat-user: #7c3aed;
+    --st-cat-feedback: #b45309;
+    --st-cat-project: #0d9488;
+    --st-cat-reference: #2563eb;
+  }
+}
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; }
-body {
-  background: var(--st-bg);
-  color: var(--st-fg);
+html, body { margin: 0; padding: 0; overflow-x: hidden; }
+body,
+html[data-theme] body {
+  background: var(--st-bg) !important;
+  color: var(--st-fg) !important;
   font: 12.5px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
-.st-root { padding: 10px 12px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.st-root { padding: 8px 10px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 100%; overflow-x: hidden; }
 .st-head {
   display: flex; flex-direction: column; gap: 6px;
   border-left: 4px solid var(--st-accent);
-  padding: 2px 0 2px 10px;
+  padding: 2px 0 2px 10px; min-width: 0;
 }
-.st-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.st-title { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+.st-title-row { display: flex; align-items: center; gap: 5px; min-width: 0; flex-wrap: nowrap; }
+.st-title { font-size: 13px; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; flex: none; }
 .st-grow { flex: 1 1 auto; min-width: 0; }
-.st-pct { font-variant-numeric: tabular-nums; font-weight: 650; color: var(--st-accent); }
+.st-pct { font-variant-numeric: tabular-nums; font-weight: 650; color: var(--st-accent); flex: none; }
 .st-sub { color: var(--st-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-select {
-  max-width: 100%; background: var(--st-card); color: var(--st-fg);
+  width: 100%; max-width: 100%; background: var(--st-card); color: var(--st-fg);
   border: 1px solid var(--st-border); border-radius: 6px; padding: 3px 6px; font: inherit;
 }
 .st-chip {
   display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; height: 18px;
   border-radius: 9px; border: 1px solid var(--st-border); color: var(--st-muted);
-  font-size: 11px; white-space: nowrap;
+  font-size: 11px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
 .st-chip[data-tone="accent"] { color: var(--st-accent); border-color: color-mix(in srgb, var(--st-accent) 45%, transparent); }
 .st-chip[data-tone="warn"] { color: var(--st-warn); border-color: color-mix(in srgb, var(--st-warn) 45%, transparent); }
@@ -61,7 +136,7 @@ body {
 @keyframes st-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .st-dot[data-s="running"] { animation: none; } }
 
-.st-sec { border: 1px solid var(--st-border); border-radius: 8px; background: var(--st-card); }
+.st-sec { border: 1px solid var(--st-border); border-radius: 8px; background: var(--st-card); box-shadow: var(--st-shadow); min-width: 0; max-width: 100%; overflow: hidden; }
 .st-sec > summary {
   list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px;
   padding: 7px 10px; font-weight: 600; user-select: none;
@@ -109,8 +184,8 @@ body {
 .st-stat { border: 1px solid var(--st-border); border-radius: 6px; padding: 4px 8px; }
 .st-stat b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
 .st-stat span { color: var(--st-muted); font-size: 11px; }
-.st-tool { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
-.st-tool-name { font-weight: 600; flex: none; }
+.st-tool { display: flex; gap: 6px; align-items: center; min-width: 0; max-width: 100%; }
+.st-tool-name { font-weight: 600; flex: 0 1 auto; min-width: 0; max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-tool-sum { color: var(--st-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; }
 .st-tool-ms { color: var(--st-muted); font-variant-numeric: tabular-nums; flex: none; }
 .st-muted { color: var(--st-muted); }
@@ -118,12 +193,12 @@ body {
 .st-foot { color: var(--st-muted); font-size: 11px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .st-offline { color: var(--st-warn); font-size: 11px; }
 
-.st-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.st-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; }
 .st-tab {
-  border: 1px solid var(--st-border); border-radius: 6px; padding: 4px 6px;
-  background: transparent; color: var(--st-muted); font: inherit; font-size: 11.5px;
+  border: 1px solid var(--st-border); border-radius: 6px; padding: 4px 3px;
+  background: transparent; color: var(--st-muted); font: inherit; font-size: 11px;
   font-weight: 550; cursor: pointer; text-align: center; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis;
+  overflow: hidden; text-overflow: ellipsis; min-width: 0;
 }
 .st-tab:hover { color: var(--st-fg); }
 .st-tab[data-active="true"] {
@@ -160,11 +235,12 @@ body {
   font: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px;
 }
 .st-mem-head { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.st-mem-head > .st-chip { flex: none; }
 .st-mem-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
 .st-mem-sub { color: var(--st-muted); font-size: 11.5px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .st-mem-body {
   margin: 4px 0 0; padding: 6px 8px; border-radius: 5px; border: 1px solid var(--st-border);
-  background: color-mix(in srgb, var(--st-fg) 4%, transparent);
+  background: var(--st-surface-2);
   font: 11.5px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto;
 }
@@ -197,10 +273,10 @@ body {
 .st-bar > i.run { animation: st-pulse 1.6s ease-in-out infinite; }
 .st-bot-rollup { display: flex; flex-direction: column; gap: 4px; padding-bottom: 5px; border-bottom: 1px solid var(--st-border); }
 .st-bot-rollup-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--st-muted); font-variant-numeric: tabular-nums; }
-.st-ring-wrap { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; color: #60a5fa; font-variant-numeric: tabular-nums; flex: none; }
+.st-ring-wrap { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; color: var(--st-ring); font-variant-numeric: tabular-nums; flex: none; }
 .st-ring { width: 13px; height: 13px; display: block; transform: rotate(-90deg); flex: none; }
 .st-ring-bg { fill: none; stroke: var(--st-border); stroke-width: 2.2; }
-.st-ring-fg { fill: none; stroke: #60a5fa; stroke-width: 2.2; stroke-linecap: round; }
+.st-ring-fg { fill: none; stroke: var(--st-ring); stroke-width: 2.2; stroke-linecap: round; }
 .st-bot-bar { height: 3px; border-radius: 2px; overflow: hidden; background: var(--st-border); }
 .st-bot-bar > i { display: block; height: 100%; background: var(--st-accent); transition: width 0.25s ease; }
 .st-bot-bar[data-s="done"] > i { width: 100%; background: var(--st-ok); }
@@ -267,13 +343,14 @@ body {
 .st-stat[data-zero="true"] .st-i[data-icon="status-running"] { color: var(--st-muted); opacity: 0.55; animation: none; }
 
 /* V1.1 Memory Tabs & Badges */
-.st-tab { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
+.st-tab { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 0; }
+.st-tab .st-i { width: 11px; height: 11px; }
 .st-tab-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.st-tab-cnt { font-size: 10.5px; color: var(--st-muted); font-variant-numeric: tabular-nums; flex: none; }
+.st-tab-cnt { font-size: 10px; color: var(--st-muted); font-variant-numeric: tabular-nums; flex: none; }
 .st-tab[data-active="true"] .st-tab-cnt { color: var(--st-accent); }
 .st-tab-badge {
-  display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 15px;
-  padding: 0 4px; border-radius: 8px; font-size: 10px; font-weight: 650; font-variant-numeric: tabular-nums; flex: none;
+  display: inline-flex; align-items: center; justify-content: center; min-width: 14px; height: 14px;
+  padding: 0 3px; border-radius: 7px; font-size: 9.5px; font-weight: 650; font-variant-numeric: tabular-nums; flex: none;
 }
 .st-tab-badge[data-tone="warn"] { background: color-mix(in srgb, var(--st-warn) 20%, transparent); color: var(--st-warn); }
 .st-tab[data-warn-icon="true"]:not([data-active="true"]) .st-i { color: var(--st-warn); }
@@ -309,6 +386,185 @@ body {
   margin-top: 4px; padding: 6px 2px 2px; border-top: 1px solid var(--st-border);
   font-size: 10px; line-height: 1.3; color: var(--st-muted); opacity: 0.72; text-align: center;
   user-select: none;
+}
+/* Theme toggle button & Memory sync status strip (v2.1.0-alpha.1) */
+.st-theme-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0; border-radius: 6px;
+  border: 1px solid var(--st-border); background: var(--st-card); color: var(--st-muted);
+  cursor: pointer; flex: none; transition: color 0.12s, border-color 0.12s;
+}
+.st-theme-btn:hover { color: var(--st-fg); border-color: color-mix(in srgb, var(--st-accent) 45%, transparent); }
+.st-sync-strip {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+  padding: 5px 7px; border-radius: 6px; border: 1px solid var(--st-border);
+  background: var(--st-surface-2); font-size: 11px; color: var(--st-muted);
+}
+.st-sync-strip[data-sync-state="conflict"],
+.st-sync-strip[data-sync-state="blocked-secret"],
+.st-sync-strip[data-sync-state="error"] {
+  border-color: color-mix(in srgb, var(--st-err) 45%, transparent);
+  background: color-mix(in srgb, var(--st-err) 8%, transparent);
+}
+.st-sync-strip[data-sync-state="pending"],
+.st-sync-strip[data-sync-state="unconfigured"] {
+  border-color: color-mix(in srgb, var(--st-warn) 45%, transparent);
+}
+.st-sync-btn {
+  margin-left: auto; border: 1px solid var(--st-border); border-radius: 5px;
+  background: var(--st-card); color: var(--st-fg); font: inherit; font-size: 10.5px;
+  padding: 2px 7px; cursor: pointer; white-space: nowrap;
+}
+.st-sync-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--st-accent) 55%, transparent);
+  color: var(--st-accent);
+}
+.st-sync-btn:disabled { opacity: 0.55; cursor: default; }
+.st-sync-hint { width: 100%; font-size: 10.5px; color: var(--st-muted); overflow-wrap: anywhere; }
+.st-sync-form { width: 100%; display: flex; flex-direction: column; gap: 5px; margin-top: 3px; padding-top: 5px; border-top: 1px dashed var(--st-border); }
+.st-sync-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.st-sync-actions .st-sync-btn { margin-left: 0; }
+.st-sync-btn[data-tone="accent"] {
+  border-color: color-mix(in srgb, var(--st-accent) 55%, transparent);
+  color: var(--st-accent);
+  background: color-mix(in srgb, var(--st-accent) 12%, transparent);
+  font-weight: 600;
+}
+/* Task Board Horizontal Swimlanes & Smart-Focus List (v2.1.0-alpha.1) */
+.st-board-toggle-grp {
+  display: inline-flex; align-items: center; border: 1px solid var(--st-border);
+  border-radius: 6px; overflow: hidden; background: var(--st-bg); flex: none; margin-left: 6px;
+}
+.st-board-toggle-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 20px; padding: 0; border: 0; background: transparent;
+  color: var(--st-muted); cursor: pointer;
+}
+.st-board-toggle-btn:hover { color: var(--st-fg); }
+.st-board-toggle-btn[data-active="true"] {
+  background: color-mix(in srgb, var(--st-accent) 16%, transparent);
+  color: var(--st-accent);
+}
+.st-board-nav {
+  display: flex; align-items: center; gap: 4px; overflow-x: auto; padding-bottom: 2px;
+}
+.st-board-pill {
+  display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px;
+  border-radius: 999px; border: 1px solid var(--st-border); background: transparent;
+  color: var(--st-muted); font: inherit; font-size: 10.5px; font-variant-numeric: tabular-nums;
+  cursor: pointer; flex: none; white-space: nowrap;
+}
+.st-board-pill:hover { color: var(--st-fg); border-color: color-mix(in srgb, var(--st-accent) 50%, transparent); }
+.st-board-pill[data-s="doing"], .st-board-pill[data-s="review"] {
+  color: var(--st-accent); border-color: color-mix(in srgb, var(--st-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--st-accent) 12%, transparent);
+}
+.st-board-pill[data-s="done"] { color: var(--st-ok); }
+.st-board-pill[data-s="blocked"] { color: var(--st-err); }
+.st-board-track {
+  display: flex; flex-direction: row; align-items: stretch; gap: 8px;
+  padding: 6px; border-radius: 7px; border: 1px solid var(--st-border);
+  background: var(--st-bg); overflow-x: auto; scroll-snap-type: x proximity;
+}
+.st-board-track::-webkit-scrollbar { height: 6px; }
+.st-board-track::-webkit-scrollbar-thumb { background: var(--st-border); border-radius: 3px; }
+.st-board-track::-webkit-scrollbar-track { background: transparent; }
+.st-board-col {
+  flex: 0 0 232px; min-width: 232px; display: flex; flex-direction: column; gap: 6px;
+  border: 1px solid var(--st-border); border-top: 3px solid var(--st-muted);
+  border-radius: 7px; background: var(--st-surface-2); padding: 8px 9px;
+  scroll-snap-align: start; box-shadow: var(--st-shadow);
+}
+.st-board-col[data-s="doing"] { border-color: color-mix(in srgb, var(--st-accent) 50%, transparent); border-top-color: var(--st-accent); }
+.st-board-col[data-s="review"] { border-color: color-mix(in srgb, var(--st-warn) 50%, transparent); border-top-color: var(--st-warn); }
+.st-board-col[data-s="done"] { border-top-color: var(--st-ok); }
+.st-board-col[data-s="blocked"] { border-top-color: var(--st-err); }
+.st-board-col-fold {
+  flex: 0 0 72px; min-width: 72px; display: flex; flex-direction: column; align-items: center;
+  gap: 5px; border: 1px solid var(--st-border); border-top: 3px solid var(--st-muted);
+  border-radius: 7px; background: var(--st-surface-2); padding: 8px 5px;
+  cursor: pointer; text-align: center; scroll-snap-align: start; opacity: 0.9;
+  font: inherit; color: inherit; box-shadow: var(--st-shadow);
+}
+.st-board-col-fold:hover { opacity: 1; border-color: color-mix(in srgb, var(--st-accent) 50%, transparent); }
+.st-board-col-fold[data-s="doing"] { border-top-color: var(--st-accent); }
+.st-board-col-fold[data-s="review"] { border-top-color: var(--st-warn); }
+.st-board-col-fold[data-s="done"] { border-top-color: var(--st-ok); }
+.st-board-col-fold[data-s="blocked"] { border-top-color: var(--st-err); }
+.st-col-fold-id { font-weight: 700; font-size: 12px; color: var(--st-fg); }
+.st-col-fold-short {
+  font-size: 10.5px; color: var(--st-muted); line-height: 1.25;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.st-col-fold-ratio { font-size: 10.5px; color: var(--st-muted); font-variant-numeric: tabular-nums; margin-top: auto; padding-top: 4px; }
+.st-board-col-fold[data-s="done"] .st-col-fold-ratio { color: var(--st-ok); }
+.st-col-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.st-col-id { font-weight: 700; font-size: 12px; color: var(--st-fg); flex: none; }
+.st-col-ratio { font-size: 10.5px; color: var(--st-muted); font-variant-numeric: tabular-nums; margin-left: auto; white-space: nowrap; }
+.st-col-fold-btn {
+  border: 0; background: transparent; color: var(--st-muted); cursor: pointer;
+  padding: 0 2px; display: inline-flex; align-items: center; flex: none;
+}
+.st-col-fold-btn:hover { color: var(--st-fg); }
+.st-col-title {
+  font-size: 12px; font-weight: 600; color: var(--st-fg); line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.st-col-meta { display: flex; flex-wrap: wrap; gap: 3px; }
+.st-col-bar { height: 3px; border-radius: 2px; background: var(--st-border); overflow: hidden; }
+.st-col-bar > i { display: block; height: 100%; background: var(--st-accent); transition: width 0.25s ease; }
+.st-col-bar[data-s="done"] > i { background: var(--st-ok); }
+.st-col-bar[data-s="blocked"] > i { background: var(--st-err); }
+.st-col-bar[data-s="todo"] > i { background: var(--st-muted); }
+.st-col-bar[data-indet="true"] > i { width: 38%; animation: st-sweep 1.5s ease-in-out infinite; }
+.st-col-subs { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+.st-col-sub { display: flex; align-items: flex-start; gap: 5px; font-size: 11.5px; line-height: 1.3; min-width: 0; }
+.st-col-sub-text { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
+.st-col-sub[data-s="done"] .st-col-sub-text,
+.st-col-sub[data-s="skipped"] .st-col-sub-text { color: var(--st-muted); }
+.st-col-sub[data-s="todo"] .st-col-sub-text { color: var(--st-muted); opacity: 0.85; }
+.st-col-sub[data-s="doing"] .st-col-sub-text { color: var(--st-fg); font-weight: 500; }
+.st-col-sub[data-s="failed"] .st-col-sub-text { color: var(--st-err); }
+.st-col-sub-detail {
+  display: block; font-size: 10.5px; color: var(--st-accent);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.st-col-more {
+  align-self: flex-start; border: 0; background: transparent; color: var(--st-accent);
+  font: inherit; font-size: 11px; padding: 2px 0 0 17px; cursor: pointer;
+}
+.st-col-more:hover { text-decoration: underline; }
+.st-col-foot {
+  margin-top: auto; padding-top: 6px; border-top: 1px dashed var(--st-border);
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 10.5px; color: var(--st-muted); gap: 6px;
+}
+.st-board-list { display: flex; flex-direction: column; gap: 5px; }
+.st-board-lrow {
+  border: 1px solid var(--st-border); border-left: 3px solid var(--st-muted);
+  border-radius: 7px; background: var(--st-surface-2); overflow: hidden; box-shadow: var(--st-shadow);
+}
+.st-board-lrow[data-s="doing"] { border-color: color-mix(in srgb, var(--st-accent) 45%, transparent); border-left-color: var(--st-accent); }
+.st-board-lrow[data-s="review"] { border-left-color: var(--st-warn); }
+.st-board-lrow[data-s="done"] { border-left-color: var(--st-ok); }
+.st-board-lrow[data-s="blocked"] { border-left-color: var(--st-err); }
+.st-board-lhead {
+  width: 100%; border: 0; background: transparent; color: inherit; padding: 6px 8px;
+  display: flex; align-items: center; gap: 6px; cursor: pointer; text-align: left;
+  font: inherit; min-width: 0;
+}
+.st-board-lhead:hover { background: color-mix(in srgb, var(--st-fg) 4%, transparent); }
+.st-board-ltitle {
+  font-size: 12px; font-weight: 550; color: var(--st-fg);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0;
+}
+.st-board-lrow[data-s="done"] .st-board-ltitle { color: var(--st-muted); font-weight: 500; }
+.st-board-lbody {
+  padding: 5px 9px 8px 25px; border-top: 1px dashed var(--st-border);
+  display: flex; flex-direction: column; gap: 4px;
 }
 </style>
 </head>
@@ -361,7 +617,20 @@ body {
       roleDirector: 'Director', roleSpecialist: 'Specialist', roleWorker: 'Worker',
       roleReviewer: 'Reviewer', roleLiaison: 'Liaison', roleExternal: 'External',
       tierLite: 'lite', tierFast: 'fast', tierStandard: 'standard', tierStrong: 'strong',
-      stTodo: 'Todo', stRunning: 'Running', stDone: 'Done', stFailed: 'Failed', stSkipped: 'Skipped/Blocked'
+      stTodo: 'Todo', stRunning: 'Running', stDone: 'Done', stFailed: 'Failed', stSkipped: 'Skipped/Blocked',
+      themeAuto: 'Theme: Auto (follow host)', themeDark: 'Theme: Dark', themeLight: 'Theme: Light',
+      syncNow: 'Sync Now', syncBusy: 'Syncing\u2026', syncSynced: 'Synced', syncPending: 'Pending',
+      syncConflict: 'Conflict', syncBlocked: 'Secret blocked', syncLocal: 'Local only',
+      syncUnconf: 'Not configured', syncError: 'Sync error', syncSetupHint: 'Run memory-sync setup to bind private repo',
+      syncSetupBtn: 'Setup Sync', syncSetupCmd: 'gh auth login && node skills/team-memory/scripts/memory-sync.mjs setup --create-private --repo UniversalMemory-OrchestraKitCreated',
+      syncConfigBtn: 'Configure', syncUrlPlaceholder: 'https://github.com/<user>/UniversalMemory-OrchestraKitCreated.git',
+      syncRolePrimary: 'primary (auto-promote)', syncRoleReplica: 'replica (sync only)',
+      syncBindBtn: 'Bind & Sync', syncCreateBtn: 'Create Private Repo', syncLocalBtn: 'Local Only',
+      syncSaving: 'Saving\u2026', syncSavedOk: 'Connected & synced', syncUrlRequired: 'Enter a private GitHub repo URL first.',
+      boardColView: 'Column view (left to right)', boardListView: 'List view (active expanded)',
+      boardMoreSubs: 'Show {n} more', boardFewerSubs: 'Show fewer',
+      boardExpandTask: 'Expand subtasks', boardFoldTask: 'Collapse column',
+      boardDoneLabel: 'Done', boardWaiting: 'Waiting', boardNoSubs: 'No subtasks reported yet.'
     },
     zh: {
       title: '\u7f16\u6392\u8c03\u5ea6\u53f0', progress: '\u4efb\u52a1\u8fdb\u5ea6', bots: '\u673a\u5668\u4eba', tools: '\u5de5\u5177\u8c03\u7528', board: '\u4efb\u52a1\u677f',
@@ -400,7 +669,20 @@ body {
       roleDirector: '\u6307\u6325 (Director)', roleSpecialist: '\u4e13\u5bb6 (Specialist)', roleWorker: '\u6267\u884c (Worker)',
       roleReviewer: '\u5ba1\u6838 (Reviewer)', roleLiaison: '\u8054\u7edc (Liaison)', roleExternal: '\u5916\u90e8 (External)',
       tierLite: 'lite', tierFast: 'fast', tierStandard: 'standard', tierStrong: 'strong',
-      stTodo: '\u5f85\u529e', stRunning: '\u8fdb\u884c\u4e2d', stDone: '\u5b8c\u6210', stFailed: '\u5931\u8d25', stSkipped: '\u8df3\u8fc7/\u963b\u585e'
+      stTodo: '\u5f85\u529e', stRunning: '\u8fdb\u884c\u4e2d', stDone: '\u5b8c\u6210', stFailed: '\u5931\u8d25', stSkipped: '\u8df3\u8fc7/\u963b\u585e',
+      themeAuto: '\u4e3b\u9898\uff1a\u81ea\u52a8\u8ddf\u968f\u5bbf\u4e3b', themeDark: '\u4e3b\u9898\uff1a\u6df1\u8272 (Carbon Slate)', themeLight: '\u4e3b\u9898\uff1a\u6d45\u8272 (Crisp Porcelain)',
+      syncNow: '\u7acb\u5373\u540c\u6b65', syncBusy: '\u540c\u6b65\u4e2d\u2026', syncSynced: '\u5df2\u540c\u6b65', syncPending: '\u5f85\u63a8\u9001',
+      syncConflict: '\u5b58\u5728\u51b2\u7a81', syncBlocked: '\u5bc6\u94a5\u62e6\u622a', syncLocal: '\u4ec5\u672c\u5730',
+      syncUnconf: '\u672a\u914d\u7f6e', syncError: '\u540c\u6b65\u5f02\u5e38', syncSetupHint: '\u53ef\u901a\u8fc7 memory-sync setup \u7ed1\u5b9a\u79c1\u6709\u4ed3',
+      syncSetupBtn: '\u914d\u7f6e\u540c\u6b65', syncSetupCmd: 'gh auth login && node skills/team-memory/scripts/memory-sync.mjs setup --create-private --repo UniversalMemory-OrchestraKitCreated',
+      syncConfigBtn: '\u914d\u7f6e', syncUrlPlaceholder: 'https://github.com/<user>/UniversalMemory-OrchestraKitCreated.git',
+      syncRolePrimary: '\u4e3b\u673a primary\uff08\u81ea\u52a8\u664b\u5347\uff09', syncRoleReplica: '\u526f\u673a replica\uff08\u4ec5\u540c\u6b65\uff09',
+      syncBindBtn: '\u7ed1\u5b9a\u5e76\u540c\u6b65', syncCreateBtn: '\u4e00\u952e\u5efa\u79c1\u6709\u4ed3', syncLocalBtn: '\u5207\u56de\u4ec5\u672c\u5730',
+      syncSaving: '\u914d\u7f6e\u4e2d\u2026', syncSavedOk: '\u5df2\u7ed1\u5b9a\u5e76\u5b8c\u6210\u540c\u6b65', syncUrlRequired: '\u8bf7\u5148\u586b\u5199 GitHub \u79c1\u6709\u4ed3\u5e93\u5730\u5740\u3002',
+      boardColView: '\u5217\u5f0f\u89c6\u56fe\uff08\u4ece\u5de6\u5230\u53f3\uff09', boardListView: '\u5217\u8868\u89c6\u56fe\uff08\u4ec5\u5c55\u5f00\u8fdb\u884c\u4e2d\uff09',
+      boardMoreSubs: '\u5c55\u5f00\u5176\u4f59 {n} \u9879', boardFewerSubs: '\u6536\u8d77\u591a\u4f59\u9879',
+      boardExpandTask: '\u70b9\u51fb\u5c55\u5f00\u5b50\u4efb\u52a1', boardFoldTask: '\u6298\u53e0\u6b64\u5217',
+      boardDoneLabel: '\u5df2\u5b8c\u6210', boardWaiting: '\u7b49\u5f85\u542f\u52a8', boardNoSubs: '\u6682\u672a\u4e0a\u62a5\u5b50\u4efb\u52a1\u3002'
     }
   };
   function t(k) { return (TEXT[LANG] && TEXT[LANG][k]) || TEXT.en[k] || k; }
@@ -410,8 +692,135 @@ body {
     'title': 1, 'value': 1, 'open': 1, 'data-key': 1, 'selected': 1,
     'type': 1, 'placeholder': 1, 'aria-expanded': 1, 'disabled': 1,
     'aria-hidden': 1, 'aria-label': 1, 'role': 1, 'data-icon': 1,
-    'data-kind': 1, 'data-zero': 1, 'data-cat': 1, 'data-warn-icon': 1, 'data-fallback': 1
+    'data-kind': 1, 'data-zero': 1, 'data-cat': 1, 'data-warn-icon': 1, 'data-fallback': 1,
+    'data-theme': 1, 'data-theme-source': 1, 'data-sync-state': 1, 'data-attribution': 1,
+    'data-task-id': 1, 'data-board-layout': 1
   };
+  var BOARD_LAYOUT_KEY = 'orchestra-kit.boardLayout';
+  var boardLayout = (function () {
+    try {
+      var saved = localStorage.getItem(BOARD_LAYOUT_KEY);
+      if (saved === 'column' || saved === 'list') return saved;
+    } catch (e) {}
+    return 'column';
+  })();
+  var boardTaskOpen = {};
+  var boardSubsAll = {};
+  var BOARD_SUB_LIMIT = 6;
+  var THEME_KEY = 'orchestra-kit.theme';
+  var themePref = (function () {
+    var qp = params.get('theme');
+    if (qp === 'dark' || qp === 'light' || qp === 'auto') return qp;
+    try {
+      var saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'dark' || saved === 'light' || saved === 'auto') return saved;
+    } catch (e) {}
+    return 'auto';
+  })();
+  var darkMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+  function parseColorLuminance(raw) {
+    var s = String(raw || '').trim();
+    if (!s) return null;
+    var r = -1, g = -1, b = -1;
+    var hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s);
+    if (hex) {
+      var h = hex[1];
+      if (h.length === 3) {
+        r = parseInt(h[0] + h[0], 16);
+        g = parseInt(h[1] + h[1], 16);
+        b = parseInt(h[2] + h[2], 16);
+      } else {
+        r = parseInt(h.slice(0, 2), 16);
+        g = parseInt(h.slice(2, 4), 16);
+        b = parseInt(h.slice(4, 6), 16);
+      }
+    } else {
+      var rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(s);
+      if (rgb) {
+        r = Number(rgb[1]);
+        g = Number(rgb[2]);
+        b = Number(rgb[3]);
+      }
+    }
+    if (r < 0 || g < 0 || b < 0) return null;
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  }
+
+  function detectTheme() {
+    if (themePref === 'dark' || themePref === 'light') {
+      return { theme: themePref, source: 'user' };
+    }
+    try {
+      if (document.documentElement && typeof getComputedStyle === 'function') {
+        var cs = getComputedStyle(document.documentElement);
+        var hostBg = (cs.getPropertyValue('--background') || cs.getPropertyValue('--vscode-editor-background') || '').trim();
+        var lum = parseColorLuminance(hostBg);
+        if (lum != null) {
+          return { theme: lum < 0.45 ? 'dark' : 'light', source: 'host' };
+        }
+      }
+    } catch (e) {}
+    var sysDark = darkMq ? Boolean(darkMq.matches) : true;
+    return { theme: sysDark ? 'dark' : 'light', source: 'system' };
+  }
+
+  function applyTheme() {
+    var d = detectTheme();
+    if (document.documentElement && document.documentElement.setAttribute) {
+      document.documentElement.setAttribute('data-theme', d.theme);
+      document.documentElement.setAttribute('data-theme-source', d.source);
+    }
+  }
+
+  function cycleTheme() {
+    themePref = themePref === 'auto' ? 'dark' : (themePref === 'dark' ? 'light' : 'auto');
+    try { localStorage.setItem(THEME_KEY, themePref); } catch (e) {}
+    applyTheme();
+    if (lastSnap) render(lastSnap);
+  }
+
+  function themeIconSvg(mode) {
+    var svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('class', 'st-i st-i-12');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.5');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    if (mode === 'dark') {
+      var p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', 'M12.5 9.8 A5 5 0 1 1 6.2 3.5 A4 4 0 0 0 12.5 9.8 Z');
+      svg.appendChild(p);
+    } else if (mode === 'light') {
+      var c = document.createElementNS(SVG_NS, 'circle');
+      c.setAttribute('cx', '8'); c.setAttribute('cy', '8'); c.setAttribute('r', '3');
+      var rays = document.createElementNS(SVG_NS, 'path');
+      rays.setAttribute('d', 'M8 1.5 V3 M8 13 V14.5 M1.5 8 H3 M13 8 H14.5 M3.4 3.4 L4.5 4.5 M11.5 11.5 L12.6 12.6 M12.6 3.4 L11.5 4.5 M4.5 11.5 L3.4 12.6');
+      svg.appendChild(c); svg.appendChild(rays);
+    } else {
+      var ac = document.createElementNS(SVG_NS, 'circle');
+      ac.setAttribute('cx', '8'); ac.setAttribute('cy', '8'); ac.setAttribute('r', '5.5');
+      var half = document.createElementNS(SVG_NS, 'path');
+      half.setAttribute('d', 'M8 2.5 A5.5 5.5 0 0 0 8 13.5 Z');
+      half.setAttribute('fill', 'currentColor');
+      svg.appendChild(ac); svg.appendChild(half);
+    }
+    return svg;
+  }
+
+  applyTheme();
+  if (darkMq) {
+    if (darkMq.addEventListener) darkMq.addEventListener('change', function () { applyTheme(); });
+    else if (darkMq.addListener) darkMq.addListener(function () { applyTheme(); });
+  }
+  if (typeof MutationObserver === 'function' && document.documentElement) {
+    var themeObs = new MutationObserver(function () { if (themePref === 'auto') applyTheme(); });
+    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
+    if (document.body) themeObs.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+  }
   var ICON_RULES = __ICON_RULES__;
   var ICON_VALID = {};
   (ICON_RULES.validNames || []).forEach(function (n) { ICON_VALID[n] = 1; });
@@ -537,7 +946,7 @@ body {
   var memState = {
     tab: 'session', subTab: 'summary', type: 'all', q: '', onlySession: false, expandedId: '',
     loading: false, error: '', loadedKey: '', overview: null, items: {}, itemLoading: '',
-    aiBusy: false, aiNote: '', autoTriggeredKey: '', openGuidance: false, openProfile: false, openPromoteDetails: false
+    aiBusy: false, aiNote: '', syncBusy: false, syncNote: '', openSyncSetup: false, autoTriggeredKey: '', openGuidance: false, openProfile: false, openPromoteDetails: false
   };
   var memTimer = null;
   var selected = '';
@@ -549,6 +958,15 @@ body {
 
   var TYPE_LABELS = { user: 'memUser', feedback: 'memFeedback', project: 'memProject', reference: 'memReference', index: 'memIndex' };
   var memCountEl = el('span', { 'class': 'st-count' });
+  var memSyncEl = el('div', { 'class': 'st-sync-strip' });
+  var syncUrlDirty = false;
+  var memSyncUrlEl = el('input', {
+    'class': 'st-input', type: 'url', placeholder: t('syncUrlPlaceholder'),
+    oninput: function () { syncUrlDirty = true; }
+  });
+  var memSyncRoleEl = el('select', { 'class': 'st-select' },
+    el('option', { value: 'primary', text: t('syncRolePrimary') }),
+    el('option', { value: 'replica', text: t('syncRoleReplica') }));
   var memTabsEl = el('div', { 'class': 'st-tabs' });
   var memToolbarEl = el('div', { 'class': 'st-mem-toolbar' });
   var memBodyEl = el('div', { 'class': 'st-mem-list' });
@@ -562,7 +980,7 @@ body {
   });
   var memSec = el('details', { 'class': 'st-sec', 'data-key': 'memory', open: openState.memory },
     el('summary', null, icon('sec-memory', { cls: 'st-sec-ic' }), el('span', { text: t('memoryTitle') }), memCountEl),
-    el('div', { 'class': 'st-sec-body' }, [memTabsEl, memToolbarEl, memBodyEl]));
+    el('div', { 'class': 'st-sec-body' }, [memSyncEl, memTabsEl, memToolbarEl, memBodyEl]));
   memSec.addEventListener('toggle', function () {
     openState.memory = memSec.open;
     if (memSec.open) {
@@ -1024,7 +1442,139 @@ body {
     memBodyEl.replaceChildren.apply(memBodyEl, nodes);
   }
 
+  function callMemorySyncApi(payload) {
+    if (memState.syncBusy) return;
+    memState.syncBusy = true;
+    memState.syncNote = '';
+    renderMemorySyncStrip();
+    var h = headers();
+    h['Content-Type'] = 'application/json';
+    fetch('/api/memory/sync?' + query(), {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify(payload)
+    })
+      .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
+      .then(function (res) {
+        memState.syncBusy = false;
+        if (res.data && res.data.status && memState.overview) memState.overview.sync = res.data.status;
+        if (!res.ok || (res.data && res.data.ok === false)) {
+          memState.syncNote = (res.data && (res.data.blocked === 'secret' ? t('syncBlocked') : (res.data.error || t('syncError')))) || t('syncError');
+        } else if (payload.action === 'setup' && !payload.localOnly && res.data && res.data.mode === 'github') {
+          syncUrlDirty = false;
+          memState.openSyncSetup = false;
+          memState.syncNote = t('syncSavedOk');
+        } else if (payload.action === 'setup' && payload.localOnly) {
+          syncUrlDirty = false;
+          memState.openSyncSetup = false;
+        }
+        loadMemoryOverview(false);
+      })
+      .catch(function (err) {
+        memState.syncBusy = false;
+        memState.syncNote = String((err && err.message) || t('syncError'));
+        renderMemorySyncStrip();
+      });
+  }
+
+  function triggerMemorySync() {
+    callMemorySyncApi({ action: 'sync' });
+  }
+
+  function renderMemorySyncStrip() {
+    var sync = (memState.overview && memState.overview.sync) || { mode: 'unconfigured', lastStatus: 'unconfigured', repoName: 'UniversalMemory-OrchestraKitCreated', pendingCommits: 0, conflicts: [] };
+    var state = memState.syncBusy ? 'syncing' : (sync.lastStatus || sync.mode || 'unconfigured');
+    var label = t('syncUnconf');
+    var tone = 'warn';
+    if (memState.syncBusy) { label = t('syncBusy'); tone = 'accent'; }
+    else if (state === 'synced') { label = t('syncSynced'); tone = null; }
+    else if (state === 'pending') { label = t('syncPending') + (sync.pendingCommits ? (' ' + sync.pendingCommits) : ''); tone = 'warn'; }
+    else if (state === 'conflict') { label = t('syncConflict') + (sync.conflicts && sync.conflicts.length ? (' ' + sync.conflicts.length) : ''); tone = 'err'; }
+    else if (state === 'blocked-secret') { label = t('syncBlocked'); tone = 'err'; }
+    else if (state === 'local-only') { label = t('syncLocal'); tone = null; }
+    else if (state === 'error') { label = t('syncError'); tone = 'err'; }
+    memSyncEl.setAttribute('data-sync-state', state);
+    var kids = [
+      el('span', { 'class': 'st-chip', 'data-tone': tone, text: label }),
+      el('span', { text: (sync.repoName || 'UniversalMemory-OrchestraKitCreated').slice(0, 18) + (sync.repoName && sync.repoName.length > 18 ? '\u2026' : '') })
+    ];
+    if (sync.deviceId) kids.push(el('span', { 'class': 'st-chip', text: sync.deviceId }));
+    if (sync.syncRole && sync.mode === 'github') kids.push(el('span', { 'class': 'st-chip', text: sync.syncRole }));
+    if (sync.lastSyncAt) kids.push(el('span', { text: dur(Math.max(0, Date.now() - Date.parse(sync.lastSyncAt))) + ' ago' }));
+    if (sync.mode === 'github') {
+      kids.push(el('button', {
+        'class': 'st-sync-btn', type: 'button', disabled: memState.syncBusy,
+        onclick: triggerMemorySync, text: memState.syncBusy ? t('syncBusy') : t('syncNow')
+      }));
+      kids.push(el('button', {
+        'class': 'st-sync-btn', type: 'button', 'aria-expanded': memState.openSyncSetup ? 'true' : 'false',
+        onclick: function () { memState.openSyncSetup = !memState.openSyncSetup; renderMemorySyncStrip(); },
+        text: t('syncConfigBtn')
+      }));
+    } else {
+      kids.push(el('button', {
+        'class': 'st-sync-btn', type: 'button', 'aria-expanded': memState.openSyncSetup ? 'true' : 'false',
+        onclick: function () { memState.openSyncSetup = !memState.openSyncSetup; renderMemorySyncStrip(); },
+        text: t('syncSetupBtn')
+      }));
+    }
+    var hint = memState.syncNote || (sync.mode === 'github' ? sync.lastError : (t('syncSetupHint') + ' (' + (sync.repoName || 'UniversalMemory-OrchestraKitCreated') + ')'));
+    if (hint) kids.push(el('div', { 'class': 'st-sync-hint', text: hint }));
+    if (memState.openSyncSetup) {
+      if (!syncUrlDirty && sync.remoteUrl && memSyncUrlEl.value !== sync.remoteUrl) {
+        memSyncUrlEl.value = sync.remoteUrl;
+      }
+      if (sync.syncRole && memSyncRoleEl.value !== sync.syncRole) {
+        memSyncRoleEl.value = sync.syncRole;
+      }
+      memSyncUrlEl.disabled = memState.syncBusy;
+      memSyncRoleEl.disabled = memState.syncBusy;
+      var formKids = [
+        memSyncUrlEl,
+        memSyncRoleEl,
+        el('div', { 'class': 'st-sync-actions' },
+          el('button', {
+            'class': 'st-sync-btn', 'data-tone': 'accent', type: 'button', disabled: memState.syncBusy,
+            onclick: function () {
+              var u = String(memSyncUrlEl.value || '').trim();
+              if (!u) {
+                memState.syncNote = t('syncUrlRequired');
+                renderMemorySyncStrip();
+                return;
+              }
+              callMemorySyncApi({ action: 'setup', remoteUrl: u, syncRole: memSyncRoleEl.value || 'primary' });
+            },
+            text: memState.syncBusy ? t('syncSaving') : t('syncBindBtn')
+          }),
+          el('button', {
+            'class': 'st-sync-btn', type: 'button', disabled: memState.syncBusy,
+            onclick: function () {
+              callMemorySyncApi({
+                action: 'setup',
+                createPrivate: true,
+                repoName: sync.repoName || 'UniversalMemory-OrchestraKitCreated',
+                syncRole: memSyncRoleEl.value || 'primary'
+              });
+            },
+            text: t('syncCreateBtn')
+          }),
+          sync.mode === 'github'
+            ? el('button', {
+                'class': 'st-sync-btn', type: 'button', disabled: memState.syncBusy,
+                onclick: function () { callMemorySyncApi({ action: 'setup', localOnly: true }); },
+                text: t('syncLocalBtn')
+              })
+            : null)
+      ];
+      kids.push(el('div', { 'class': 'st-sync-form' }, formKids));
+    }
+    var hadUrlFocus = document.activeElement === memSyncUrlEl;
+    memSyncEl.replaceChildren.apply(memSyncEl, kids);
+    if (hadUrlFocus && memSyncUrlEl.isConnected) memSyncUrlEl.focus();
+  }
+
   function renderMemoryView() {
+    renderMemorySyncStrip();
     renderMemoryTabs();
     renderMemoryToolbar();
     renderMemoryBody();
@@ -1056,6 +1606,11 @@ body {
   function header(snap) {
     var s = snap.session;
     var phase = s.phase === 'empty' ? 'idle' : s.phase;
+    var themeLabel = themePref === 'dark' ? t('themeDark') : (themePref === 'light' ? t('themeLight') : t('themeAuto'));
+    var themeBtn = el('button', {
+      'class': 'st-theme-btn', type: 'button', title: themeLabel, 'aria-label': themeLabel,
+      onclick: cycleTheme
+    }, themeIconSvg(themePref));
     var row = el('div', { 'class': 'st-title-row' },
       el('span', { 'class': 'st-brand-mark', title: t('title') }, icon('brand-logo', { size: 16 })),
       el('span', { 'class': 'st-title', text: t('title') }),
@@ -1065,7 +1620,8 @@ body {
         'class': 'st-chip',
         'data-tone': phase === 'running' ? 'accent' : (phase === 'failed' ? 'err' : null)
       }, icon(statusIcon(phase), { size: 12, spin: phase === 'running' }), el('span', { text: t(phase) })),
-      snap.progress.total ? el('span', { 'class': 'st-pct', text: snap.progress.percent + '%' }) : null);
+      snap.progress.total ? el('span', { 'class': 'st-pct', text: snap.progress.percent + '%' }) : null,
+      themeBtn);
     var nodes = [row];
     if (sessions.length > 1) {
       var sel = el('select', { 'class': 'st-select', title: t('session') });
@@ -1269,20 +1825,220 @@ body {
     return section('tools', t('tools'), null, nodes);
   }
 
+  function boardLayoutIconSvg(kind) {
+    var svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('class', 'st-i st-i-12');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.5');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    if (kind === 'cols') {
+      [[2, 3], [6.4, 3], [10.8, 3]].forEach(function (xy) {
+        var r = document.createElementNS(SVG_NS, 'rect');
+        r.setAttribute('x', String(xy[0])); r.setAttribute('y', String(xy[1]));
+        r.setAttribute('width', '3.2'); r.setAttribute('height', '10'); r.setAttribute('rx', '0.8');
+        svg.appendChild(r);
+      });
+    } else if (kind === 'list') {
+      var p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', 'M3 4 H13 M3 8 H13 M3 12 H13');
+      svg.appendChild(p);
+    } else if (kind === 'chev-left') {
+      var pl = document.createElementNS(SVG_NS, 'path');
+      pl.setAttribute('d', 'M10 4 L6 8 L10 12');
+      svg.appendChild(pl);
+    } else if (kind === 'chev-down') {
+      var pd = document.createElementNS(SVG_NS, 'path');
+      pd.setAttribute('d', 'M4 6 L8 10 L12 6');
+      svg.appendChild(pd);
+    } else {
+      var pr = document.createElementNS(SVG_NS, 'path');
+      pr.setAttribute('d', 'M6 4 L10 8 L6 12');
+      svg.appendChild(pr);
+    }
+    return svg;
+  }
+
+  function isBoardTaskExpanded(task) {
+    if (Object.prototype.hasOwnProperty.call(boardTaskOpen, task.id)) {
+      return Boolean(boardTaskOpen[task.id]);
+    }
+    return task.status === 'doing' || task.status === 'review';
+  }
+
+  function boardShortLabel(title) {
+    var s = String(title || '').trim();
+    var cut = s.split(/[:\uFF1A(（,，、]/)[0].trim();
+    return (cut || s).slice(0, 12);
+  }
+
+  function boardRatioText(task) {
+    var p = task.progress;
+    if (p && p.total > 0) return p.done + '/' + p.total;
+    return task.status === 'done' ? '100%' : (task.status === 'doing' ? t('running') : '0%');
+  }
+
+  function renderBoardSubtasks(task) {
+    var subs = Array.isArray(task.subtasks) ? task.subtasks : [];
+    if (!subs.length) {
+      return el('div', { 'class': 'st-muted', text: t('boardNoSubs') });
+    }
+    var showAll = Boolean(boardSubsAll[task.id]);
+    var shown = showAll ? subs : subs.slice(0, BOARD_SUB_LIMIT);
+    var rest = subs.length - shown.length;
+    var wrap = el('div', { 'class': 'st-col-subs' });
+    shown.forEach(function (st) {
+      var det = st.detail ? ('\u2514 ' + st.detail + (st.ms != null ? (' ' + msShort(st.ms)) : '')) : '';
+      var body = el('div', { 'class': 'st-col-sub-text' },
+        el('div', { text: st.title }),
+        det ? el('span', { 'class': 'st-col-sub-detail', title: det, text: det }) : null);
+      wrap.appendChild(el('div', { 'class': 'st-col-sub', 'data-s': st.status },
+        statusIconNode(st.status, st.status),
+        body));
+    });
+    if (subs.length > BOARD_SUB_LIMIT) {
+      wrap.appendChild(el('button', {
+        'class': 'st-col-more',
+        type: 'button',
+        text: showAll ? t('boardFewerSubs') : t('boardMoreSubs').replace('{n}', String(rest)),
+        onclick: function (e) {
+          e.stopPropagation();
+          boardSubsAll[task.id] = !showAll;
+          if (lastSnap) render(lastSnap);
+        }
+      }));
+    }
+    return wrap;
+  }
+
   function boardSection(snap) {
-    var tasks = snap.board.tasks;
+    var tasks = snap.board.tasks || [];
     if (!tasks.length) return null;
+    var done = tasks.filter(function (x) { return x.status === 'done'; }).length;
+    var setLayout = function (next, e) {
+      e.stopPropagation();
+      e.preventDefault();
+      if (boardLayout === next) return;
+      boardLayout = next;
+      try { localStorage.setItem(BOARD_LAYOUT_KEY, next); } catch (err) {}
+      if (lastSnap) render(lastSnap);
+    };
+    var toggleGrp = el('div', { 'class': 'st-board-toggle-grp', role: 'group', 'aria-label': t('board') },
+      el('button', {
+        'class': 'st-board-toggle-btn', type: 'button', title: t('boardColView'), 'aria-label': t('boardColView'),
+        'data-active': boardLayout === 'column' ? 'true' : 'false',
+        onclick: function (e) { setLayout('column', e); }
+      }, boardLayoutIconSvg('cols')),
+      el('button', {
+        'class': 'st-board-toggle-btn', type: 'button', title: t('boardListView'), 'aria-label': t('boardListView'),
+        'data-active': boardLayout === 'list' ? 'true' : 'false',
+        onclick: function (e) { setLayout('list', e); }
+      }, boardLayoutIconSvg('list')));
+
     var nodes = [];
     if (snap.board.goal) nodes.push(el('div', { 'class': 'st-focus', text: snap.board.goal }));
-    nodes.push(el('ul', { 'class': 'st-list' }, tasks.map(function (x) {
-      var meta = [x.role, x.tier, x.owner].filter(Boolean).join(' \u00b7 ');
-      return el('li', { 'class': 'st-item', 'data-s': x.status },
-        statusIconNode(x.status, x.status),
-        el('span', { 'class': 'st-text' }, el('b', { text: x.id + ' ' }), x.title,
-          meta ? el('div', { 'class': 'st-muted', text: meta }) : null));
-    })));
-    var done = tasks.filter(function (x) { return x.status === 'done'; }).length;
-    return section('board', t('board'), done + '/' + tasks.length, nodes);
+
+    if (boardLayout === 'column') {
+      var nav = el('div', { 'class': 'st-board-nav' }, tasks.map(function (tk) {
+        var mark = tk.status === 'done' ? '\u2713 ' : (tk.status === 'doing' || tk.status === 'review' ? '\u25cf ' : '\u25cb ');
+        return el('button', {
+          'class': 'st-board-pill', 'data-s': tk.status, type: 'button',
+          text: mark + tk.id,
+          onclick: function () {
+            boardTaskOpen[tk.id] = true;
+            if (lastSnap) render(lastSnap);
+            setTimeout(function () {
+              var target = app.querySelector && app.querySelector('[data-task-id="' + tk.id + '"]');
+              if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+            }, 0);
+          }
+        });
+      }));
+      nodes.push(nav);
+
+      var track = el('div', { 'class': 'st-board-track', 'data-board-layout': 'column' });
+      tasks.forEach(function (tk) {
+        var titleText = tk.displayTitle || tk.title;
+        var expanded = isBoardTaskExpanded(tk);
+        if (!expanded) {
+          track.appendChild(el('button', {
+            'class': 'st-board-col-fold', 'data-s': tk.status, 'data-task-id': tk.id,
+            type: 'button', title: tk.id + ' ' + titleText + ' \u2014 ' + t('boardExpandTask'),
+            onclick: function () { boardTaskOpen[tk.id] = true; if (lastSnap) render(lastSnap); }
+          },
+            statusIconNode(tk.status, tk.status),
+            el('span', { 'class': 'st-col-fold-id', text: tk.id }),
+            el('span', { 'class': 'st-col-fold-short', text: boardShortLabel(titleText) }),
+            el('span', { 'class': 'st-col-fold-ratio', text: boardRatioText(tk) }),
+            boardLayoutIconSvg('chev-right')));
+          return;
+        }
+        var p = tk.progress || { done: 0, total: 0, percent: tk.status === 'done' ? 100 : 0 };
+        var barFill = el('i');
+        var indet = (tk.status === 'doing' || tk.status === 'review') && p.total === 0;
+        if (!indet) barFill.style.width = p.percent + '%';
+        var chips = [];
+        if (tk.role) chips.push(el('span', { 'class': 'st-chip', text: tk.role }));
+        if (tk.tier) chips.push(el('span', { 'class': 'st-chip', text: tk.tier }));
+        if (tk.owner && tk.owner !== tk.role) chips.push(el('span', { 'class': 'st-chip', 'data-tone': tk.status === 'doing' ? 'accent' : null, text: tk.owner }));
+        if (tk.deps && tk.deps.length) chips.push(el('span', { 'class': 'st-chip', text: '\u2190 ' + tk.deps.join(',') }));
+        var footLeft = tk.bot
+          ? [tk.bot.role, tk.bot.shortModel, tk.bot.contextPercent != null ? (tk.bot.contextPercent + '%') : ''].filter(Boolean).join(' \u00b7 ')
+          : (tk.status === 'done' ? t('boardDoneLabel') : t('boardWaiting'));
+        track.appendChild(el('div', { 'class': 'st-board-col', 'data-s': tk.status, 'data-task-id': tk.id },
+          el('div', { 'class': 'st-col-top' },
+            statusIconNode(tk.status, tk.status),
+            el('span', { 'class': 'st-col-id', text: tk.id }),
+            el('span', { 'class': 'st-col-ratio', text: p.total > 0 ? (p.done + '/' + p.total + ' \u00b7 ' + p.percent + '%') : boardRatioText(tk) }),
+            el('button', {
+              'class': 'st-col-fold-btn', type: 'button', title: t('boardFoldTask'), 'aria-label': t('boardFoldTask'),
+              onclick: function () { boardTaskOpen[tk.id] = false; if (lastSnap) render(lastSnap); }
+            }, boardLayoutIconSvg('chev-left'))),
+          el('div', { 'class': 'st-col-title', title: titleText, text: titleText }),
+          chips.length ? el('div', { 'class': 'st-col-meta' }, chips) : null,
+          el('div', { 'class': 'st-col-bar', 'data-s': tk.status, 'data-indet': indet ? 'true' : null }, barFill),
+          renderBoardSubtasks(tk),
+          el('div', { 'class': 'st-col-foot' },
+            el('span', { text: footLeft }),
+            tk.status === 'doing' ? el('span', { 'data-tone': 'accent', text: t('running') }) : null)));
+      });
+      nodes.push(track);
+    } else {
+      var listEl = el('div', { 'class': 'st-board-list', 'data-board-layout': 'list' });
+      tasks.forEach(function (tk) {
+        var titleText = tk.displayTitle || tk.title;
+        var expanded = isBoardTaskExpanded(tk);
+        var head = el('button', {
+          'class': 'st-board-lhead', type: 'button', 'aria-expanded': expanded ? 'true' : 'false',
+          onclick: function () { boardTaskOpen[tk.id] = !expanded; if (lastSnap) render(lastSnap); }
+        },
+          statusIconNode(tk.status, tk.status),
+          el('span', { 'class': 'st-col-id', text: tk.id }),
+          el('span', { 'class': 'st-board-ltitle', title: titleText, text: titleText }),
+          tk.owner ? el('span', { 'class': 'st-chip', text: tk.owner }) : null,
+          el('span', { 'class': 'st-col-ratio', text: boardRatioText(tk) }),
+          boardLayoutIconSvg(expanded ? 'chev-down' : 'chev-right'));
+        var row = el('div', { 'class': 'st-board-lrow', 'data-s': tk.status, 'data-task-id': tk.id }, head);
+        if (expanded) {
+          row.appendChild(el('div', { 'class': 'st-board-lbody' }, renderBoardSubtasks(tk)));
+        }
+        listEl.appendChild(row);
+      });
+      nodes.push(listEl);
+    }
+
+    var secEl = el('details', { 'class': 'st-sec', 'data-key': 'board', open: openState.board },
+      el('summary', null,
+        icon('sec-board', { cls: 'st-sec-ic' }),
+        el('span', { text: t('board') }),
+        el('span', { 'class': 'st-count', text: done + '/' + tasks.length }),
+        toggleGrp),
+      el('div', { 'class': 'st-sec-body' }, nodes));
+    secEl.addEventListener('toggle', function () { openState.board = secEl.open; });
+    return secEl;
   }
 
   function skillsSection(snap) {

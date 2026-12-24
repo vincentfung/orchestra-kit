@@ -115,5 +115,26 @@ describe('board CLI lifecycle', () => {
     const dashAdd = execBoard(['add', '--title', '--check flag handling', '--note', '--preserve'], { cwd: proj, env });
     assert.equal(dashAdd.code, 0);
     assert.equal(loadBoard(boardPath({}, proj)).tasks.at(-1).title, '--check flag handling');
+
+    // Subtask lifecycle: add --subtasks, subtask --add, subtask --id --status
+    const subAdd = execBoard(['add', '--title', 'T4 Software scan', '--subtasks', 'Enumerate dirs|Check registry', '--json'], { cwd: proj, env });
+    assert.equal(subAdd.code, 0);
+    const subTask = JSON.parse(subAdd.stdout);
+    assert.equal(subTask.subtasks.length, 2);
+    assert.equal(subTask.subtasks[0].id, 'S1');
+    assert.equal(subTask.subtasks[1].title, 'Check registry');
+
+    assert.equal(execBoard(['subtask', subTask.id, '--add', 'Estimate free space', '--status', 'doing'], { cwd: proj, env }).code, 0);
+    assert.equal(execBoard(['subtask', subTask.id, '--id', 'S1', '--status', 'done'], { cwd: proj, env }).code, 0);
+    const updatedBoard = loadBoard(boardPath({}, proj));
+    const t4 = updatedBoard.tasks.find((t) => t.id === subTask.id);
+    assert.equal(t4.subtasks.length, 3);
+    assert.equal(t4.subtasks[0].status, 'done');
+    assert.equal(t4.subtasks[2].status, 'doing');
+
+    const evLines = fs.readFileSync(evFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    const lastEv = evLines.at(-1);
+    assert.equal(lastEv.kind, 'board.snapshot');
+    assert.equal(lastEv.tasks.find((t) => t.id === subTask.id).subtasks.length, 3);
   });
 });

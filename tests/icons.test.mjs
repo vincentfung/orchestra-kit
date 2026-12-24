@@ -196,13 +196,18 @@ describe('Orchestra Dispatch 32-icon SVG registry (V1.0 + V1.1)', () => {
       assert.match(html, /legend:\s*false/);
       assert.match(html, /section\('legend',\s*t\('legend'\)/);
 
-      // V1.1 Stat cards, memory categories & memory tabs
+      // V1.1 Stat cards, dual-theme memory categories & memory tabs
       assert.match(html, /function statCard\(/);
       assert.match(html, /\.st-stat\[data-zero="true"\]/);
-      assert.match(html, /#a78bfa/);
-      assert.match(html, /#f59e0b/);
-      assert.match(html, /#14b8a6/);
+      // Dark palette (Carbon Slate) & Light palette (Crisp Porcelain)
+      assert.match(html, /html\[data-theme="dark"\]/);
+      assert.match(html, /html\[data-theme="light"\]/);
+      assert.match(html, /#c4b5fd/);
+      assert.match(html, /#fcd34d/);
+      assert.match(html, /#2dd4bf/);
       assert.match(html, /#60a5fa/);
+      assert.match(html, /#7c3aed/);
+      assert.match(html, /#0d9488/);
       for (const cat of ['all', 'user', 'feedback', 'project', 'reference']) {
         assert.ok(html.includes(`.st-pill[data-cat="${cat}"]`), `missing category chip CSS for ${cat}`);
       }

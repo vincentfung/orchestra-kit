@@ -4,7 +4,7 @@ description: Run multi-step work as a small team of bots. Use when a task has se
 license: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial (see LICENSE and COMMERCIAL-LICENSE.md)
 compatibility: Written for Antigravity; the method is host-neutral. Helper scripts need Node.js 22 or newer.
 metadata:
-  version: "2.0.0-alpha.2"
+  version: "2.1.0-alpha.1"
 ---
 
 # Orchestra Kit
@@ -26,7 +26,7 @@ Do small jobs yourself. Reach for a team only when the work has two or more inde
 1. **Frame.** Restate the goal, the audience, and what "done" means in one short paragraph. Surface anything destructive, public, paid, or account-changing; those need the user's yes before any bot touches them.
 2. **Recall.** Run `team-memory` `slice` for the task so stored preferences and decisions shape the plan.
 3. **Split.** Break the goal into 2 to 7 deliverables that can each be verified alone. Mark which depend on which. Use the `skill-dispatcher` skill to scan installed skills and pick one primary and one fallback skill per deliverable. For a wide request, hand steps 2 and 3 to the `team-skill-router` agent.
-4. **Card.** Put every deliverable on the board (`scripts/board.mjs add`), with an owner role, the files it may change (its lease), and a done-when command. The board is what the Orchestra Dispatch panel shows.
+4. **Card.** Put every deliverable on the board (`scripts/board.mjs add`, optionally with `--subtasks "a|b|c"`), with an owner role, the files it may change (its lease), and a done-when command. Update fine-grained progress with `scripts/board.mjs subtask <id> --id S1 --status done` (or MCP `orchestra_board` with `action: "subtask"`). The board is what the Orchestra Dispatch panel shows.
 5. **Delegate.** Write one brief per card and start the worker. Run cards with disjoint file leases in parallel; run overlapping ones in sequence.
 6. **Verify.** When a worker reports, run its done-when command yourself. For risky or wide changes, add an independent `team-reviewer` (or `team-reviewer-deep`) that has not seen the worker's reasoning.
 7. **Integrate.** Merge, resolve conflicts, rerun the full check once, and update the board.

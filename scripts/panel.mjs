@@ -16,6 +16,7 @@ import { sanitizeId } from '../lib/dispatch-hub/schema.mjs';
 import { startServer } from '../lib/dispatch-hub/server.mjs';
 import { clearHubLock, hubLockPath, readHubLock, writeHubLock } from '../lib/dispatch-hub/store.mjs';
 import { runAutoPromote } from '../skills/team-memory/scripts/auto-promote.mjs';
+import { triggerBackgroundSync } from '../skills/team-memory/scripts/memory-sync.mjs';
 
 const HERE_FILE = fileURLToPath(import.meta.url);
 
@@ -172,14 +173,15 @@ function formatPanelResult({
   };
 }
 
-async function waitForRunningPanel(env, scope, timeoutMs = 3500) {
+async function waitForRunningPanel(env, scope, expectedVersion = '', timeoutMs = 3500) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const lock = readHubLock(env, scope);
     if (lock?.port && lock?.url) {
       const health = await probeHealth(Number(lock.port));
       const scopeOk = !scope || scope === 'agent' ? !health?.hostScope || health.hostScope === scope : health?.hostScope === scope;
-      if (health?.ok && scopeOk) {
+      const versionOk = !expectedVersion || !health?.version || health.version === expectedVersion;
+      if (health?.ok && scopeOk && versionOk) {
         return formatPanelResult({
           reused: true,
           opened: false,
@@ -208,7 +210,7 @@ export async function ensureHostPanel({
   autoOpen = false,
   verifyWaitMs = 0,
   opener = null,
-  version = env.ORCHESTRA_KIT_PANEL_VERSION || '2.0.0-alpha.2',
+  version = env.ORCHESTRA_KIT_PANEL_VERSION || '2.1.0-alpha.1',
 } = {}) {
   const scope = sanitizeId(String(hostScope || env.ORCHESTRA_KIT_HOST_SCOPE || 'agent').toLowerCase(), 'agent');
   const waitMs = Number.isFinite(Number(verifyWaitMs)) ? Math.max(0, Math.trunc(Number(verifyWaitMs))) : 0;
@@ -219,7 +221,15 @@ export async function ensureHostPanel({
       const lockPort = Number(lock.port);
       let health = await probeHealth(lockPort);
       const scopeOk = !scope || scope === 'agent' ? !health?.hostScope || health.hostScope === scope : health?.hostScope === scope;
-      if (health?.ok && scopeOk) {
+      const versionOk = !version || !health?.version || health.version === version;
+      if (health?.ok && scopeOk && !versionOk) {
+        if (Number.isInteger(lock.pid) && lock.pid !== process.pid) {
+          try { process.kill(lock.pid, 'SIGTERM'); } catch {}
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        return null;
+      }
+      if (health?.ok && scopeOk && versionOk) {
         let activeClients = Number(health?.activeClients || 0);
         if (activeClients > 0) {
           return formatPanelResult({
@@ -270,7 +280,7 @@ export async function ensureHostPanel({
   if (reuse) {
     startLock = tryAcquireStartingLock(env, scope);
     if (!startLock) {
-      const waited = await waitForRunningPanel(env, scope);
+      const waited = await waitForRunningPanel(env, scope, version);
       if (waited) return waited;
       // Retry acquiring stale lock once before falling through
       startLock = tryAcquireStartingLock(env, scope, 0);
@@ -428,6 +438,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
 
   let initTimer = null;
   let schedTimer = null;
+  let syncTimer = null;
   if (process.env.ORCHESTRA_KIT_NO_SCHEDULER !== '1') {
     const tick = async () => {
       try { await runAutoPromote({ trigger: 'schedule', env: process.env }); } catch {}
@@ -436,6 +447,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     initTimer.unref?.();
     schedTimer = setInterval(tick, 30 * 60 * 1000);
     schedTimer.unref?.();
+    if (process.env.ORCHESTRA_KIT_NO_MEMORY_SYNC !== '1') {
+      syncTimer = setInterval(() => {
+        try { triggerBackgroundSync('sync', { env: process.env }); } catch {}
+      }, 15 * 60 * 1000);
+      syncTimer.unref?.();
+    }
   }
 
   let closing = false;
@@ -444,6 +461,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process
     closing = true;
     if (initTimer) clearTimeout(initTimer);
     if (schedTimer) clearInterval(schedTimer);
+    if (syncTimer) clearInterval(syncTimer);
     await panel.close();
     process.exit(0);
   };

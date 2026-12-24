@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildTarget, defaultTargetOut, resolveTargets } from '../targets/index.mjs';
 import { verifyTargetBundle } from '../scripts/check-bundle.mjs';
-import { installForHost, packDshTarball } from '../scripts/install.mjs';
+import { installCodex, installForHost, installZcode, packDshTarball } from '../scripts/install.mjs';
 import { makeTempDir, removeDir } from './helpers/tmp.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -79,6 +79,8 @@ describe('multi-target compiler, verification, Cordis entry, and safe installer'
     assert.equal(mod.name, 'orchestra-kit');
     const dshIndexSrc = fs.readFileSync(path.join(dshOut, 'index.mjs'), 'utf8');
     assert.equal((dshIndexSrc.match(/triggerDshPanel\(\);/g) || []).length, 3, 'expected triggerDshPanel in apply, agent/pre-step, and execute');
+    assert.match(dshIndexSrc, /export const inject = \['tools'\];/);
+    assert.match(dshIndexSrc, /version:\s*SERVER_INFO\.version/);
 
     const registered = [];
     const handlers = {};
@@ -97,8 +99,9 @@ describe('multi-target compiler, verification, Cordis entry, and safe installer'
       const applied = mod.apply(mockCtx, { hostScope: 'dsh' });
       assert.equal(typeof applied?.ready?.then, 'function');
       await applied.ready;
-      assert.equal(registered.length, 6);
+      assert.equal(registered.length, 7);
       assert.ok(registered.some((t) => t.name === 'orchestra_panel_url'));
+      assert.ok(registered.some((t) => t.name === 'orchestra_memory_sync'));
       assert.ok(registered.some((t) => t.name === 'orchestra_board'));
 
       const emitTool = registered.find((t) => t.name === 'orchestra_emit_event');
@@ -211,5 +214,90 @@ describe('multi-target compiler, verification, Cordis entry, and safe installer'
       await r1.close();
       await r2.close();
     }
+
+    // Version mismatch must NOT reuse stale panel server
+    const verEnv = { ORCHESTRA_KIT_HOME: path.join(tmp, 'panel-ver-home'), ORCHESTRA_KIT_NO_SCHEDULER: '1' };
+    const oldP = await ensureHostPanel({ hostScope: 'zcode', env: verEnv, reuse: false, version: '2.0.0-alpha.1' });
+    let newP = null;
+    try {
+      newP = await ensureHostPanel({ hostScope: 'zcode', env: verEnv, reuse: true, version: '2.1.0-alpha.1' });
+      assert.equal(newP.reused, false);
+      assert.notEqual(newP.port, oldP.port);
+      const hNew = await probeHealth(newP.port);
+      assert.equal(hNew.version, '2.1.0-alpha.1');
+    } finally {
+      if (newP) await newP.close();
+      await oldP.close();
+    }
+  });
+
+  test('installZcode migrates cache, installed_plugins.json, and marketplace.json across version bumps', () => {
+    const zcodeOut = path.join(tmp, 'builds', 'zcode-migrate', 'orchestra-kit');
+    buildTarget({ root: ROOT, target: 'zcode', out: zcodeOut });
+    const fakeZHome = path.join(tmp, 'fake-zcode-home');
+    const oldCache = path.join(fakeZHome, 'cli', 'plugins', 'cache', 'orchestra-kit-local', 'orchestra-kit', '2.0.0-alpha.1');
+    const mktRoot = path.join(fakeZHome, 'cli', 'plugins', 'marketplaces', 'orchestra-kit-local');
+    const mktPlugin = path.join(mktRoot, 'plugins', 'orchestra-kit');
+    fs.mkdirSync(oldCache, { recursive: true });
+    fs.mkdirSync(mktPlugin, { recursive: true });
+    const regPath = path.join(fakeZHome, 'cli', 'plugins', 'installed_plugins.json');
+    fs.writeFileSync(regPath, JSON.stringify({
+      version: 1,
+      plugins: [{
+        id: 'orchestra-kit@orchestra-kit-local',
+        name: 'orchestra-kit',
+        marketplace: 'orchestra-kit-local',
+        version: '2.0.0-alpha.1',
+        installPath: oldCache,
+      }],
+    }, null, 2));
+    const mktJsonPath = path.join(mktRoot, 'marketplace.json');
+    fs.writeFileSync(mktJsonPath, JSON.stringify({
+      name: 'orchestra-kit-local',
+      plugins: [{ name: 'orchestra-kit', version: '2.0.0-alpha.1', source: 'plugins/orchestra-kit' }],
+    }, null, 2));
+
+    const env = { ZCODE_HOME: fakeZHome, ORCHESTRA_KIT_HOME: path.join(tmp, 'fake-kit-home') };
+    const res = installZcode(zcodeOut, { env, root: ROOT });
+    const expectedCache = path.join(fakeZHome, 'cli', 'plugins', 'cache', 'orchestra-kit-local', 'orchestra-kit', '2.1.0-alpha.1');
+    assert.ok(res.syncedCaches.includes(expectedCache));
+    assert.ok(fs.existsSync(path.join(expectedCache, '.zcode-plugin', 'plugin.json')));
+    const reg = JSON.parse(fs.readFileSync(regPath, 'utf8'));
+    assert.equal(reg.plugins[0].version, '2.1.0-alpha.1');
+    assert.equal(reg.plugins[0].installPath, expectedCache);
+    const mkt = JSON.parse(fs.readFileSync(mktJsonPath, 'utf8'));
+    assert.equal(mkt.plugins[0].version, '2.1.0-alpha.1');
+    const cacheMcp = fs.readFileSync(path.join(expectedCache, '.mcp.json'), 'utf8');
+    assert.ok(!cacheMcp.includes('${CLAUDE_PLUGIN_ROOT}'));
+    assert.ok(cacheMcp.includes(expectedCache.replace(/\\/g, '/')));
+    assert.equal(fs.existsSync(oldCache), false, 'expected old 2.0.0-alpha.1 Zcode cache to be pruned');
+    assert.ok(res.prunedVersions.includes('2.0.0-alpha.1'));
+  });
+
+  test('installCodex updates local personal marketplace source and prunes old cache version', () => {
+    const codexOut = path.join(tmp, 'builds', 'codex-mkt-sync', 'orchestra-kit');
+    buildTarget({ root: ROOT, target: 'codex', out: codexOut });
+    const fakeHome = path.join(tmp, 'fake-codex-home');
+    const fakeCodexHome = path.join(fakeHome, '.codex');
+    const oldCache = path.join(fakeCodexHome, 'plugins', 'cache', 'personal', 'orchestra-kit', '2.0.0-alpha.1');
+    const mktDir = path.join(fakeHome, '.agents', 'plugins');
+    const localSrc = path.join(fakeHome, 'plugins', 'orchestra-kit');
+    fs.mkdirSync(oldCache, { recursive: true });
+    fs.mkdirSync(mktDir, { recursive: true });
+    fs.mkdirSync(localSrc, { recursive: true });
+    fs.writeFileSync(path.join(localSrc, 'plugin.json'), JSON.stringify({ name: 'orchestra-kit', version: '2.0.0-alpha.1' }));
+    fs.writeFileSync(path.join(mktDir, 'marketplace.json'), JSON.stringify({
+      name: 'personal',
+      plugins: [{ name: 'orchestra-kit', source: { source: 'local', path: './plugins/orchestra-kit' } }],
+    }, null, 2));
+
+    const env = { HOME: fakeHome, USERPROFILE: fakeHome, CODEX_HOME: fakeCodexHome, ORCHESTRA_KIT_HOME: path.join(tmp, 'fake-codex-kit-home') };
+    const res = installCodex(codexOut, { env, skipMcp: true, root: ROOT });
+    const newCache = path.join(fakeCodexHome, 'plugins', 'cache', 'personal', 'orchestra-kit', '2.1.0-alpha.1');
+    assert.ok(fs.existsSync(path.join(newCache, 'lib', 'mcp', 'server.mjs')));
+    assert.equal(fs.existsSync(oldCache), false);
+    assert.ok(res.prunedVersions.includes('2.0.0-alpha.1'));
+    assert.ok(res.syncedSources.includes(localSrc));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(localSrc, 'plugin.json'), 'utf8')).version, '2.1.0-alpha.1');
   });
 });

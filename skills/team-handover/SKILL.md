@@ -3,7 +3,7 @@ name: team-handover
 description: Leave multi-step work in a state that another agent or a later session can resume in minutes. Use before a session may end or be compacted, when handing work to another agent, when taking over unfinished work, or when the user states a decision or preference that should outlive the session.
 license: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial (see LICENSE and COMMERCIAL-LICENSE.md)
 metadata:
-  version: "2.0.0-alpha.2"
+  version: "2.1.0-alpha.1"
 ---
 
 # Team handover

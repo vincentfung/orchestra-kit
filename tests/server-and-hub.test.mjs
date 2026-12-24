@@ -163,12 +163,20 @@ describe('dispatch hub HTTP and SSE server', () => {
       assert.equal(hz.status, 200);
       assert.deepEqual(await hz.json(), { ok: true, version: '1.0.0', activeClients: 0, lastClientAt: 0 });
 
-      // / serves CSP-protected panel HTML
+      // / serves CSP-protected dual-theme panel HTML
       const htmlRes = await fetch(`${panel.origin}/`);
       assert.equal(htmlRes.status, 200);
       assert.ok(htmlRes.headers.get('content-security-policy')?.includes("default-src 'none'"));
       const html = await htmlRes.text();
       assert.ok(html.includes('data-st-dispatch-root="panel"'));
+      assert.ok(html.includes('data-theme="dark"'));
+      assert.ok(html.includes('data-theme="light"'));
+      assert.ok(html.includes('prefers-color-scheme'));
+      assert.ok(html.includes('/api/memory/sync'));
+      assert.ok(html.includes('syncBindBtn'));
+      assert.ok(html.includes('syncCreateBtn'));
+      assert.ok(html.includes('syncUrlPlaceholder'));
+      assert.ok(!/<form\b/i.test(html));
 
       // /preload.js responds 200
       const preloadRes = await fetch(`${panel.origin}/preload.js`);
@@ -312,6 +320,31 @@ describe('dispatch hub HTTP and SSE server', () => {
       assert.equal((await fetch(`${panel.origin}/api/memory/overview`)).status, 401);
       assert.equal((await fetch(`${panel.origin}/api/memory/item?id=user/user_style.md`)).status, 401);
       assert.equal((await fetch(`${panel.origin}/api/memory/summarize`, { method: 'POST' })).status, 401);
+      assert.equal((await fetch(`${panel.origin}/api/memory/sync`, { method: 'POST' })).status, 401);
+
+      const syncRes = await fetch(`${panel.origin}/api/memory/sync`, {
+        method: 'POST',
+        headers: { 'x-sidecar-token': panel.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync' }),
+      });
+      assert.equal(syncRes.status, 200);
+      const syncJson = await syncRes.json();
+      assert.equal(syncJson.ok, true);
+
+      const setupLocalRes = await fetch(`${panel.origin}/api/memory/sync`, {
+        method: 'POST',
+        headers: { 'x-sidecar-token': panel.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'setup', localOnly: true }),
+      });
+      assert.equal(setupLocalRes.status, 200);
+      assert.equal((await setupLocalRes.json()).mode, 'local-only');
+
+      const setupBadRes = await fetch(`${panel.origin}/api/memory/sync`, {
+        method: 'POST',
+        headers: { 'x-sidecar-token': panel.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'setup', remoteUrl: '' }),
+      });
+      assert.equal(setupBadRes.status, 400);
 
       const ovRes = await fetch(`${panel.origin}/api/memory/overview?session=sessmema-1111&type=user`, {
         headers: { 'x-sidecar-token': panel.token },
@@ -328,6 +361,7 @@ describe('dispatch hub HTTP and SSE server', () => {
       assert.equal(ov.sessionDigest.aiAvailable, true);
       assert.equal(ov.autoPromote.enabled, true);
       assert.equal(ov.autoPromote.mode, 'hybrid');
+      assert.ok(ov.sync && ov.sync.repoName === 'UniversalMemory-OrchestraKitCreated');
 
       const sumRes = await fetch(`${panel.origin}/api/memory/summarize`, {
         method: 'POST',

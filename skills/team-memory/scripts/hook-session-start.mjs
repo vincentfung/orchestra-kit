@@ -12,6 +12,7 @@ import {
   initMemoryStore,
   INDEX_MAX_BYTES,
 } from './team-memory.mjs';
+import { triggerBackgroundSync } from './memory-sync.mjs';
 
 // Hard minimum shared by every script in these skills. Recommended: 24.
 export const MIN_NODE_MAJOR = 22;
@@ -29,6 +30,7 @@ export function buildSessionStartOutput(stdinText = '', env = process.env) {
     if (config.autoInit) {
       initMemoryStore(storeDir);
     }
+    triggerBackgroundSync('pull', { env });
 
     const parts = [];
     const indexPath = path.join(storeDir, 'MEMORY.md');

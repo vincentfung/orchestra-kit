@@ -9,6 +9,8 @@ import { createMcpHandler, encodeFrame, runStdioServer } from '../lib/mcp/server
 import { eventsDir, readHubLock } from '../lib/dispatch-hub/store.mjs';
 import { ensureHostPanel, probeHealth } from '../scripts/panel.mjs';
 import { saveMemory } from '../skills/team-memory/scripts/team-memory.mjs';
+import { buildSessionMemorySummary, listInbox } from '../lib/dispatch-hub/memory-reader.mjs';
+import { createState } from '../lib/dispatch-hub/reducer.mjs';
 import { makeTempDir, removeDir } from './helpers/tmp.mjs';
 
 const HERE_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -195,7 +197,7 @@ describe('Zero-dep Stdio MCP Server (--host scoped)', () => {
       const init = await client.request(1, 'initialize', { protocolVersion: '2024-11-05', capabilities: {} });
       assert.equal(init.result.protocolVersion, '2024-11-05');
       assert.deepEqual(init.result.capabilities, { tools: {} });
-      assert.deepEqual(init.result.serverInfo, { name: 'orchestra-kit-mcp', version: '2.0.0-alpha.2' });
+      assert.deepEqual(init.result.serverInfo, { name: 'orchestra-kit-mcp', version: '2.1.0-alpha.1' });
 
       client.notify('notifications/initialized', {});
 
@@ -203,7 +205,7 @@ describe('Zero-dep Stdio MCP Server (--host scoped)', () => {
       assert.deepEqual(ping.result, {});
 
       const listed = await client.request(3, 'tools/list');
-      assert.equal(listed.result.tools.length, 6);
+      assert.equal(listed.result.tools.length, 7);
       assert.deepEqual(
         listed.result.tools.map((t) => t.name),
         [
@@ -211,6 +213,7 @@ describe('Zero-dep Stdio MCP Server (--host scoped)', () => {
           'orchestra_skill_route',
           'orchestra_memory_slice',
           'orchestra_memory_propose',
+          'orchestra_memory_sync',
           'orchestra_emit_event',
           'orchestra_panel_url',
         ],
@@ -245,6 +248,21 @@ describe('Zero-dep Stdio MCP Server (--host scoped)', () => {
         arguments: { action: 'start', project: projectDir, id: 'T1', owner: 'codex-worker' },
       });
       assert.equal(JSON.parse(bStart.result.content[0].text).task.status, 'doing');
+
+      const bSubAdd = await client.request(601, 'tools/call', {
+        name: 'orchestra_board',
+        arguments: { action: 'subtask', project: projectDir, id: 'T1', subtaskTitle: 'Verify framing', subtaskStatus: 'doing' },
+      });
+      const subAddData = JSON.parse(bSubAdd.result.content[0].text);
+      assert.equal(subAddData.ok, true);
+      assert.equal(subAddData.eventEmitted, true);
+      assert.equal(subAddData.task.subtasks[0].id, 'S1');
+
+      const bSubDone = await client.request(602, 'tools/call', {
+        name: 'orchestra_board',
+        arguments: { action: 'subtask', project: projectDir, id: 'T1', subtaskId: 'S1', subtaskStatus: 'done' },
+      });
+      assert.equal(JSON.parse(bSubDone.result.content[0].text).task.subtasks[0].status, 'done');
 
       const bCheck = await client.request(7, 'tools/call', {
         name: 'orchestra_board',
@@ -337,7 +355,7 @@ describe('Zero-dep Stdio MCP Server (--host scoped)', () => {
       client.notify('notifications/initialized', {});
 
       const list = await client.request(102, 'tools/list');
-      assert.equal(list.result.tools.length, 6);
+      assert.equal(list.result.tools.length, 7);
 
       const noteRes = await client.request(
         103,
@@ -650,5 +668,82 @@ describe('Zero-dep Stdio MCP Server (--host scoped)', () => {
     assert.equal(emitRes.event.session, activeUuid);
     assert.ok(fs.existsSync(path.join(eventsDir(env, 'codex'), `${activeUuid}.ndjson`)));
     assert.equal(fs.existsSync(path.join(eventsDir(env, 'codex'), 'default.ndjson')), false);
+
+    // orchestra_memory_sync status & local-only setup
+    const syncRes = JSON.parse((await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 303,
+      method: 'tools/call',
+      params: { name: 'orchestra_memory_sync', arguments: { action: 'setup', localOnly: true } },
+    })).result.content[0].text);
+    assert.equal(syncRes.ok, true);
+    assert.equal(syncRes.mode, 'local-only');
+    assert.equal(syncRes.status.repoName, 'UniversalMemory-OrchestraKitCreated');
+
+    // Device-sharded orchestra_memory_propose writes session= and matches Session tab summary
+    const propRes = JSON.parse((await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 304,
+      method: 'tools/call',
+      params: { name: 'orchestra_memory_propose', arguments: { task: 'v21-smoke', role: 'director', note: 'sharded with session' } },
+    })).result.content[0].text);
+    assert.equal(propRes.ok, true);
+    assert.equal(propRes.session, activeUuid);
+    const inboxContent = fs.readFileSync(propRes.file, 'utf8');
+    assert.match(inboxContent, new RegExp(`session=${activeUuid}`));
+    const parsedInbox = listInbox(env.SHARED_MEMORY_DIR).items;
+    const summary = buildSessionMemorySummary(createState(activeUuid), [], parsedInbox);
+    assert.equal(summary.capturedEntries.length, 1);
+    assert.equal(summary.capturedEntries[0].sessionId, activeUuid);
+  });
+
+  test('keeps Zcode MCP session sticky across concurrent rollouts so boards never cross-contaminate', async () => {
+    const rolloutDir = path.join(tmp, 'zcode-sticky-rollout');
+    const projA = path.join(tmp, 'zcode-proj-a');
+    const projB = path.join(tmp, 'zcode-proj-b');
+    fs.mkdirSync(rolloutDir, { recursive: true });
+    fs.mkdirSync(projA, { recursive: true });
+    fs.mkdirSync(projB, { recursive: true });
+
+    const fA = path.join(rolloutDir, 'model-io-sess_mine-aaaa.jsonl');
+    fs.writeFileSync(fA, JSON.stringify({ request: { messages: [{ role: 'user', content: `Working in ${projA}` }] } }) + '\n');
+    const env = createIsolatedEnv('zcode-sticky', {
+      ORCHESTRA_KIT_SESSION: '',
+      ZCODE_ROLLOUT_DIR: rolloutDir,
+    });
+    const handler = createMcpHandler({ hostScope: 'zcode', env });
+
+    const initA = JSON.parse((await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 401,
+      method: 'tools/call',
+      params: { name: 'orchestra_board', arguments: { action: 'init', project: projA, goal: 'My board' } },
+    })).result.content[0].text);
+    assert.equal(initA.session, 'sess_mine-aaaa');
+
+    // Another Zcode session suddenly writes a newer rollout while mine is active
+    const fB = path.join(rolloutDir, 'model-io-sess_other-bbbb.jsonl');
+    fs.writeFileSync(fB, JSON.stringify({ request: { messages: [{ role: 'user', content: `Working in ${projB}` }] } }) + '\n');
+    const now = Date.now();
+    fs.utimesSync(fA, new Date(now - 5000), new Date(now - 5000));
+    fs.utimesSync(fB, new Date(now + 1000), new Date(now + 1000));
+
+    // Subsequent board update & emit_event must stay bound to sess_mine-aaaa!
+    const addA = JSON.parse((await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 402,
+      method: 'tools/call',
+      params: { name: 'orchestra_board', arguments: { action: 'add', project: projA, title: 'Mine card' } },
+    })).result.content[0].text);
+    assert.equal(addA.session, 'sess_mine-aaaa');
+
+    const emitA = JSON.parse((await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 403,
+      method: 'tools/call',
+      params: { name: 'orchestra_emit_event', arguments: { kind: 'note', payload: { text: 'stay mine' } } },
+    })).result.content[0].text);
+    assert.equal(emitA.event.session, 'sess_mine-aaaa');
+    assert.equal(fs.existsSync(path.join(eventsDir(env, 'zcode'), 'sess_other-bbbb.ndjson')), false);
   });
 });

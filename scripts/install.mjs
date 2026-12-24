@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
 // Copyright (c) 2026 vincent
-// Cross-host installer for Orchestra Kit (Universal Edition) v2.0.0-alpha.2.
+// Cross-host installer for Orchestra Kit (Universal Edition) v2.1.0-alpha.1.
 // Installs safely with per-host backups onto:
 //   - antigravity (~/.gemini/config/plugins/orchestra-kit)
 //   - codex       (~/.codex/plugins/cache/personal/orchestra-kit/<version> + `codex mcp add`)
@@ -19,6 +19,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build, installBundle } from './build.mjs';
 import { resolveCommand } from './run-external.mjs';
 import { defaultTargetOut, resolveTargets } from '../targets/index.mjs';
+import { hubLockPath, readHubLock } from '../lib/dispatch-hub/store.mjs';
+import {
+  DEFAULT_SYNC_REPO,
+  checkGhAvailable,
+  loadSyncConfig,
+  setupSync,
+} from '../skills/team-memory/scripts/memory-sync.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -153,16 +160,63 @@ function readPluginMeta(manifestPath, fallbackRoot = ROOT) {
   if (fs.existsSync(rootManifestPath)) {
     return JSON.parse(fs.readFileSync(rootManifestPath, 'utf8'));
   }
-  return { name: 'orchestra-kit', version: '2.0.0-alpha.2' };
+  return { name: 'orchestra-kit', version: '2.1.0-alpha.1' };
+}
+
+function pruneOldVersionDirs(parentDir, keepVersion) {
+  const pruned = [];
+  if (!parentDir || !keepVersion || !fs.existsSync(parentDir)) return pruned;
+  try {
+    for (const entry of fs.readdirSync(parentDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      if (entry.name === keepVersion) continue;
+      if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(entry.name)) continue;
+      const oldDir = path.join(parentDir, entry.name);
+      fs.rmSync(oldDir, { recursive: true, force: true });
+      pruned.push(entry.name);
+    }
+  } catch {
+    // best-effort cleanup
+  }
+  return pruned;
 }
 
 export function installCodex(out, { env = process.env, dryRun = false, skipMcp = false, root = ROOT } = {}) {
   const manifest = readPluginMeta(path.join(out, 'plugin.json'), root);
-  const codexHome = env.CODEX_HOME || path.join(os.homedir(), '.codex');
-  const target = path.join(codexHome, 'plugins', 'cache', 'personal', manifest.name, manifest.version);
+  const home = env.HOME || env.USERPROFILE || os.homedir();
+  const codexHome = env.CODEX_HOME || path.join(home, '.codex');
+  const cacheParent = path.join(codexHome, 'plugins', 'cache', 'personal', manifest.name);
+  const target = path.join(cacheParent, manifest.version);
   const res = installDirWithBackup(out, target, { env, backupLabel: `codex-${manifest.name}`, dryRun });
 
+  // Also update Codex local `personal` marketplace source so Codex Desktop never rolls cache back
+  const syncedSources = [];
   let mcp = { skipped: true };
+  let prunedVersions = [];
+  if (!dryRun) {
+    prunedVersions = pruneOldVersionDirs(cacheParent, manifest.version);
+    const sourceCandidates = new Set();
+    const mktPath = path.join(home, '.agents', 'plugins', 'marketplace.json');
+    if (fs.existsSync(mktPath)) {
+      try {
+        const mkt = JSON.parse(fs.readFileSync(mktPath, 'utf8'));
+        for (const p of Array.isArray(mkt?.plugins) ? mkt.plugins : []) {
+          if (p?.name === manifest.name && p?.source?.source === 'local' && typeof p?.source?.path === 'string') {
+            sourceCandidates.add(path.resolve(home, p.source.path));
+          }
+        }
+      } catch {
+        // ignore malformed marketplace.json
+      }
+    }
+    const defaultLocalSrc = path.join(home, 'plugins', manifest.name);
+    if (fs.existsSync(defaultLocalSrc)) sourceCandidates.add(defaultLocalSrc);
+    for (const srcDir of sourceCandidates) {
+      if (path.resolve(srcDir) === path.resolve(target)) continue;
+      const sRes = installDirWithBackup(out, srcDir, { env, backupLabel: `codex-mkt-${manifest.name}`, dryRun: false });
+      syncedSources.push(sRes.target);
+    }
+  }
   if (!dryRun && !skipMcp) {
     const mcpScript = path.join(target, 'lib', 'mcp', 'server.mjs');
     // Best-effort clean re-register of stdio MCP scoped exclusively to codex
@@ -172,6 +226,7 @@ export function installCodex(out, { env = process.env, dryRun = false, skipMcp =
       ['mcp', 'add', 'orchestra-kit', '--env', 'ORCHESTRA_KIT_HOST_SCOPE=codex', '--', 'node', mcpScript, '--host', 'codex', '--auto-panel'],
       { env },
     );
+    if (addRes.ok) stopStaleHostPanel('codex', manifest.version, env);
     mcp = {
       registered: addRes.ok,
       found: addRes.found,
@@ -179,7 +234,13 @@ export function installCodex(out, { env = process.env, dryRun = false, skipMcp =
       note: addRes.ok ? 'codex mcp registered' : (addRes.stderr || addRes.stdout).trim().slice(0, 200),
     };
   }
-  return { host: 'codex', ...res, mcp };
+  return {
+    host: 'codex',
+    ...res,
+    ...(syncedSources.length ? { syncedSources } : {}),
+    ...(prunedVersions.length ? { prunedVersions } : {}),
+    mcp,
+  };
 }
 
 function materializePluginRoot(dir, absRoot) {
@@ -194,26 +255,116 @@ function materializePluginRoot(dir, absRoot) {
   }
 }
 
+function stopStaleHostPanel(hostScope, expectedVersion, env = process.env) {
+  try {
+    const lock = readHubLock(env, hostScope);
+    if (!lock?.pid || !lock.version || lock.version === expectedVersion) return false;
+    if (Number(lock.pid) === process.pid) return false;
+    try { process.kill(Number(lock.pid), 'SIGTERM'); } catch {}
+    try { fs.rmSync(hubLockPath(env, hostScope), { force: true }); } catch {}
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function writeJsonAtomicSimple(filePath, data) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  try {
+    fs.renameSync(tmp, filePath);
+  } catch {
+    fs.writeFileSync(filePath, fs.readFileSync(tmp));
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
 export function installZcode(out, { env = process.env, dryRun = false, root = ROOT } = {}) {
   const manifest = readPluginMeta(path.join(out, '.zcode-plugin', 'plugin.json'), root);
   const zHome = env.ZCODE_HOME || path.join(os.homedir(), '.zcode');
   const target = path.join(zHome, 'plugin-workspace', manifest.name);
   const res = installDirWithBackup(out, target, { env, backupLabel: `zcode-${manifest.name}`, dryRun });
 
-  // Sync any existing Zcode local cache copy so already-imported Zcode plugins pick up updates immediately
+  // Migrate and sync Zcode caches, installed_plugins.json registry, and local marketplaces across version bumps
   const syncedCaches = [];
   if (!dryRun) {
-    const cacheTarget = path.join(zHome, 'cli', 'plugins', 'cache', 'orchestra-kit-local', manifest.name, manifest.version);
-    if (fs.existsSync(cacheTarget)) {
+    const registryPath = path.join(zHome, 'cli', 'plugins', 'installed_plugins.json');
+    let registry = null;
+    if (fs.existsSync(registryPath)) {
+      try {
+        registry = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
+      } catch {
+        registry = null;
+      }
+    }
+
+    const marketplaces = new Set();
+    const matchedEntries = Array.isArray(registry?.plugins)
+      ? registry.plugins.filter((p) => p && p.name === manifest.name)
+      : [];
+    for (const entry of matchedEntries) {
+      marketplaces.add(entry.marketplace || 'orchestra-kit-local');
+    }
+    const defaultCacheRoot = path.join(zHome, 'cli', 'plugins', 'cache', 'orchestra-kit-local', manifest.name);
+    if (marketplaces.size === 0 && fs.existsSync(defaultCacheRoot)) {
+      marketplaces.add('orchestra-kit-local');
+    }
+
+    let registryDirty = false;
+    const prunedVersions = [];
+    for (const mkt of marketplaces) {
+      const cacheParent = path.join(zHome, 'cli', 'plugins', 'cache', mkt, manifest.name);
+      const cacheTarget = path.join(cacheParent, manifest.version);
       const cRes = installDirWithBackup(out, cacheTarget, { env, backupLabel: `zcode-cache-${manifest.name}`, dryRun: false });
       materializePluginRoot(cacheTarget, cacheTarget);
       syncedCaches.push(cRes.target);
+      prunedVersions.push(...pruneOldVersionDirs(cacheParent, manifest.version));
+
+      for (const entry of matchedEntries) {
+        if ((entry.marketplace || 'orchestra-kit-local') === mkt) {
+          entry.version = manifest.version;
+          entry.installPath = cacheTarget;
+          entry.updatedAt = new Date().toISOString();
+          registryDirty = true;
+        }
+      }
+
+      const mktRoot = path.join(zHome, 'cli', 'plugins', 'marketplaces', mkt);
+      const mktPluginSubdir = path.join(mktRoot, 'plugins', manifest.name);
+      if (fs.existsSync(mktPluginSubdir)) {
+        const mRes = installDirWithBackup(out, mktPluginSubdir, { env, backupLabel: `zcode-mkt-${manifest.name}`, dryRun: false });
+        syncedCaches.push(mRes.target);
+      } else if (fs.existsSync(path.join(mktRoot, '.zcode-plugin'))) {
+        const mRes = installDirWithBackup(out, mktRoot, { env, backupLabel: `zcode-mkt-${manifest.name}`, dryRun: false });
+        syncedCaches.push(mRes.target);
+      }
+
+      const mktManifestPath = path.join(mktRoot, 'marketplace.json');
+      if (fs.existsSync(mktManifestPath)) {
+        try {
+          const mktJson = JSON.parse(fs.readFileSync(mktManifestPath, 'utf8'));
+          if (Array.isArray(mktJson?.plugins)) {
+            let mktDirty = false;
+            for (const mp of mktJson.plugins) {
+              if (mp && mp.name === manifest.name && mp.version !== manifest.version) {
+                mp.version = manifest.version;
+                mktDirty = true;
+              }
+            }
+            if (mktDirty) writeJsonAtomicSimple(mktManifestPath, mktJson);
+          }
+        } catch {
+          // ignore malformed marketplace.json
+        }
+      }
     }
-    const mktTarget = path.join(zHome, 'cli', 'plugins', 'marketplaces', 'orchestra-kit-local');
-    if (fs.existsSync(path.join(mktTarget, '.zcode-plugin'))) {
-      const mRes = installDirWithBackup(out, mktTarget, { env, backupLabel: `zcode-mkt-${manifest.name}`, dryRun: false });
-      syncedCaches.push(mRes.target);
+
+    if (registryDirty && registry) {
+      writeJsonAtomicSimple(registryPath, registry);
     }
+    stopStaleHostPanel('zcode', manifest.version, env);
+    return { host: 'zcode', ...res, ...(syncedCaches.length ? { syncedCaches } : {}), ...(prunedVersions.length ? { prunedVersions } : {}) };
   }
   return { host: 'zcode', ...res, ...(syncedCaches.length ? { syncedCaches } : {}) };
 }
@@ -252,7 +403,7 @@ function prepareDshShimEnv(env = process.env) {
   };
 }
 
-export function installDsh(out, { env = process.env, dshProfiles = ['desktop', 'web'], dryRun = false } = {}) {
+export function installDsh(out, { env = process.env, dshProfiles = ['desktop', 'web'], dryRun = false, root = ROOT } = {}) {
   const tgzPath = dryRun ? path.join(path.dirname(out), 'dsh-plugin-orchestra-kit.tgz') : packDshTarball(out);
   const shim = dryRun ? { env, cleanup: () => {} } : prepareDshShimEnv(env);
   const profileResults = [];
@@ -281,6 +432,8 @@ export function installDsh(out, { env = process.env, dshProfiles = ['desktop', '
   } finally {
     shim.cleanup();
   }
+  const dshManifest = readPluginMeta(path.join(out, 'package.json'), root);
+  if (!dryRun && dshManifest?.version) stopStaleHostPanel('dsh', dshManifest.version, env);
   return { host: 'dsh', ...(dryRun ? { dryRun: true } : {}), tgzPath, profiles: profileResults };
 }
 
@@ -311,10 +464,35 @@ export function installForHost({
     } else if (h === 'zcode') {
       results.push(installZcode(out, { env, dryRun, root: resolvedRoot }));
     } else if (h === 'dsh') {
-      results.push(installDsh(out, { env, dshProfiles, dryRun }));
+      results.push(installDsh(out, { env, dshProfiles, dryRun, root: resolvedRoot }));
     }
   }
-  return { ok: true, results };
+  let memorySync = null;
+  if (!dryRun && env.ORCHESTRA_KIT_NO_MEMORY_SYNC !== '1') {
+    const existingSync = loadSyncConfig(env);
+    if (!existingSync.exists || existingSync.config.mode === 'unconfigured') {
+      const ghReady = checkGhAvailable(env);
+      const initSync = setupSync({ env, localOnly: true, repoName: DEFAULT_SYNC_REPO });
+      memorySync = {
+        initialized: initSync.ok,
+        mode: initSync.mode,
+        repoName: DEFAULT_SYNC_REPO,
+        ghAuthenticated: ghReady,
+        nextStep: ghReady
+          ? `node skills/team-memory/scripts/memory-sync.mjs setup --create-private --repo ${DEFAULT_SYNC_REPO}`
+          : `gh auth login && node skills/team-memory/scripts/memory-sync.mjs setup --create-private --repo ${DEFAULT_SYNC_REPO}`,
+      };
+    } else {
+      memorySync = {
+        initialized: true,
+        mode: existingSync.config.mode,
+        repoName: existingSync.config.repoName,
+        syncRole: existingSync.config.syncRole,
+        deviceId: existingSync.config.deviceId,
+      };
+    }
+  }
+  return { ok: true, results, ...(memorySync ? { memorySync } : {}) };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {

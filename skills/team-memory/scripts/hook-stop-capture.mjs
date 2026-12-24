@@ -12,6 +12,7 @@ import {
   loadHooksConfig,
   proposeMemory,
 } from './team-memory.mjs';
+import { loadSyncConfig, triggerBackgroundSync } from './memory-sync.mjs';
 
 // Hard minimum shared by every script in these skills. Recommended: 24.
 export const MIN_NODE_MAJOR = 22;
@@ -77,7 +78,10 @@ export function runStopCapture(stdinText = '', env = process.env) {
       role: 'director',
       task: convShort,
       note,
+      env,
     });
+    const syncCfg = loadSyncConfig(env).config;
+    triggerBackgroundSync('push', { env, debounceSec: syncCfg.debounceSec ?? 30 });
 
     if (
       config.autoPromote?.enabled &&

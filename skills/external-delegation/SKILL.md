@@ -4,7 +4,7 @@ description: Hand well-specified bulk work (translations, mechanical refactors, 
 license: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial (see LICENSE and COMMERCIAL-LICENSE.md)
 compatibility: Needs Node.js 22 or newer and the target CLI already installed and signed in by the user.
 metadata:
-  version: "2.0.0-alpha.2"
+  version: "2.1.0-alpha.1"
 ---
 
 # External delegation

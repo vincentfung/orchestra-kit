@@ -4,7 +4,7 @@
     "main.mjs"
   ],
   "env": {
-    "ORCHESTRA_KIT_PANEL_VERSION": "2.0.0-alpha.2",
+    "ORCHESTRA_KIT_PANEL_VERSION": "2.1.0-alpha.1",
     "ORCHESTRA_KIT_HOST_SCOPE": "antigravity"
   },
   "restart_policy": "always",

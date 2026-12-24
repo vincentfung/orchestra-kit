@@ -153,5 +153,77 @@ describe('reducer', () => {
     assert.equal(snap.bots[0].boardTaskId, 'T2');
     assert.equal(snap.bots[1].role, 'Carver');
     assert.equal(snap.bots[1].status, 'done');
+    assert.equal(snap.board.summary.total, 3);
+    assert.equal(snap.board.summary.done, 1);
+    assert.equal(snap.board.summary.running, 1);
+    assert.equal(snap.board.summary.todo, 1);
+    assert.equal(snap.board.summary.percent, 33);
+  });
+
+  test('deduplicates task ID prefixes and fuses subtasks from board, bot-plan, bot-tools, and notes', () => {
+    const parent = createState('p-board');
+    applyEvent(parent, normalizeEvent({
+      kind: 'board.snapshot',
+      session: 'p-board',
+      goal: 'Disk audit',
+      tasks: [
+        {
+          id: 'T1',
+          title: 'T1 Explicit subtasks',
+          status: 'doing',
+          role: 'worker',
+          tier: 'standard',
+          owner: 'alpha',
+          subtasks: [
+            { id: 'S1', title: 'Step A', status: 'done' },
+            { id: 'S2', title: 'Step B', status: 'doing' },
+          ],
+        },
+        { id: 'T2', title: 'T2: Bot plan card', status: 'doing', role: 'worker', tier: 'standard', owner: 'Lovelace' },
+        { id: 'T3', title: 'T3 Tool trace card', status: 'doing', role: 'worker', tier: 'standard', owner: 'Carver' },
+        { id: 'T4', title: 'T4 Notes fallback', status: 'todo', deps: ['T1', 'T2'], doneWhen: 'summary.md' },
+      ],
+    }));
+    applyEvent(parent, normalizeEvent({ kind: 'bot.start', session: 'p-board', id: 'b-love', role: 'Lovelace', childSession: 'c-love' }));
+    applyEvent(parent, normalizeEvent({ kind: 'bot.start', session: 'p-board', id: 'b-carv', role: 'Carver', childSession: 'c-carv' }));
+
+    const childLove = createState('c-love');
+    applyEvent(childLove, normalizeEvent({ kind: 'plan.update', session: 'c-love', items: [{ title: 'Inspect A', status: 'done' }, { title: 'Inspect B', status: 'running' }] }));
+
+    const childCarv = createState('c-carv');
+    applyEvent(childCarv, normalizeEvent({ kind: 'tool.start', session: 'c-carv', id: 't-1', name: 'read_file', summary: 'cache.json' }));
+    applyEvent(childCarv, normalizeEvent({ kind: 'tool.end', session: 'c-carv', id: 't-1', ok: true, ms: 40 }));
+    applyEvent(childCarv, normalizeEvent({ kind: 'tool.start', session: 'c-carv', id: 't-2', name: 'shell', summary: 'du -sh' }));
+
+    const snap = buildSnapshot(parent, {
+      now: Date.parse('2026-01-01T00:00:30Z'),
+      extras: { childStates: new Map([['c-love', childLove], ['c-carv', childCarv]]) },
+    });
+
+    const t1 = snap.board.tasks.find((x) => x.id === 'T1');
+    const t2 = snap.board.tasks.find((x) => x.id === 'T2');
+    const t3 = snap.board.tasks.find((x) => x.id === 'T3');
+    const t4 = snap.board.tasks.find((x) => x.id === 'T4');
+
+    assert.equal(t1.displayTitle, 'Explicit subtasks');
+    assert.equal(t1.subtaskSource, 'board');
+    assert.equal(t1.progress.done, 1);
+    assert.equal(t1.progress.total, 2);
+    assert.equal(t1.progress.percent, 50);
+
+    assert.equal(t2.displayTitle, 'Bot plan card');
+    assert.equal(t2.subtaskSource, 'bot-plan');
+    assert.equal(t2.subtasks[0].title, 'Inspect A');
+    assert.equal(t2.subtasks[1].status, 'doing');
+
+    assert.equal(t3.displayTitle, 'Tool trace card');
+    assert.equal(t3.subtaskSource, 'bot-tools');
+    assert.equal(t3.subtasks.at(-1).title, 'shell');
+    assert.equal(t3.subtasks.at(-1).status, 'doing');
+
+    assert.equal(t4.displayTitle, 'Notes fallback');
+    assert.equal(t4.subtaskSource, 'notes');
+    assert.match(t4.subtasks[0].title, /T1, T2/);
+    assert.match(t4.subtasks[1].title, /summary\.md/);
   });
 });
