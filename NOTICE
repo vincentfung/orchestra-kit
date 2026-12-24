@@ -1,29 +1,49 @@
-Orchestra Kit (orchestra-kit) 2.0.0-alpha.1
+Orchestra Kit (Universal Edition) (orchestra-kit) 2.0.0-alpha.2
 Copyright (c) 2026 vincent
 
-Provenance
-----------
-This version is an independent implementation. It was written from a
-functional specification (see docs/DESIGN.md) rather than by editing the
-source text of an earlier project. Skill prose, scripts, data formats, file
-names and the dispatch panel are original to this repository.
+Provenance & License History
+----------------------------
+This codebase is an independent clean-room implementation authored by vincent.
+Skill prose, scripts, data formats, host adapters, MCP server, icon system,
+and the Orchestra Dispatch panel are original to this repository.
 
-Earlier releases of this plugin (the 0.x line, last tag v0.9.0-agy.1) were
-adapted from interjc/subagent-team-skills by Justin Chen and remain under
-that project's license (MIT with Commons Clause v1.0, Copyright (c) 2026
-Justin Chen). Nothing in this tree is distributed under, or relicensed from,
-that earlier work.
+- Releases v1.0.0 through v1.3.0 (preserved on branch `release/1.x` and tag
+  `v1.3.0`) remain under MIT License with Commons Clause v1.0, Copyright (c)
+  2026 vincent.
+- Starting from v2.0.0-alpha.2 (Universal Edition), this repository is
+  dual-licensed under:
+    * GNU Affero General Public License v3.0 only (AGPL-3.0-only) with
+      Additional Terms under Section 7(b) (see LICENSE), OR
+    * Commercial License (LicenseRef-OrchestraKit-Commercial, see
+      COMMERCIAL-LICENSE.md).
 
-License text
-------------
-The LICENSE file uses the published "Commons Clause" License Condition v1.0
-(a public standard text from commonsclause.com) on top of the MIT License.
-The Licensor and copyright holder named in it is vincent.
+SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+
+Trademark, UI & Visual Asset Attribution
+----------------------------------------
+The source license does not grant trademark rights or permission to remove or
+obscure branding and attribution. Specifically reserved for attribution under
+Section 7(b) of AGPL-3.0 and COMMERCIAL-LICENSE.md:
+- Project name: "Orchestra Kit" and "Orchestra Kit (Universal Edition)"
+- Brand mark and logo: assets/logo.svg
+- 32-icon SVG system: lib/dispatch-hub/icons.mjs
+- Dispatch Panel UI layout and footer attribution: lib/dispatch-hub/panel.html
+
+Removing, hiding, or replacing the visible attribution footer
+("Orchestra Kit (Universal Edition) · © 2026 vincent") requires a commercial
+license from vincent.
+
+Earlier 0.x history
+-------------------
+Earlier releases of the legacy plugin (the 0.x line, last tag v0.9.0-agy.1)
+were adapted from interjc/subagent-team-skills by Justin Chen and remain under
+that project's original license. Nothing in this 1.x/2.x clean-room tree is
+distributed under, or relicensed from, that earlier work.
 
 Host interfaces
 ---------------
-The dispatch panel talks to Google Antigravity only through its documented,
-user-visible extension points: plugin.json, hooks.json and sidecar.json
-(auxiliary-pane web view). It does not modify, patch or inject into the
-Antigravity application, and it does not read or write any other plugin's
-files or settings.
+Orchestra Kit interacts with supported hosts (Google Antigravity, Codex,
+Zcode, and DeepSeekHarness) strictly through documented, user-visible extension
+points (plugin manifests, hooks, MCP stdio, Cordis plugin API, and auxiliary
+panes / loopback web views). It does not patch or inject into host binaries
+and does not modify other plugins' files or settings.

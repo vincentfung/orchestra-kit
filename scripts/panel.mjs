@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // Host-scoped standalone Orchestra Dispatch panel launcher.
 // Enforces strict host isolation via hub-<host>.lock so each host views only its own sessions.
 //
@@ -206,7 +208,7 @@ export async function ensureHostPanel({
   autoOpen = false,
   verifyWaitMs = 0,
   opener = null,
-  version = env.ORCHESTRA_KIT_PANEL_VERSION || '2.0.0-alpha.1',
+  version = env.ORCHESTRA_KIT_PANEL_VERSION || '2.0.0-alpha.2',
 } = {}) {
   const scope = sanitizeId(String(hostScope || env.ORCHESTRA_KIT_HOST_SCOPE || 'agent').toLowerCase(), 'agent');
   const waitMs = Number.isFinite(Number(verifyWaitMs)) ? Math.max(0, Math.trunc(Number(verifyWaitMs))) : 0;

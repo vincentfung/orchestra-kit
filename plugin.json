@@ -1,7 +1,7 @@
 {
   "name": "orchestra-kit",
-  "displayName": "Orchestra Kit",
-  "version": "2.0.0-alpha.1",
+  "displayName": "Orchestra Kit (Universal Edition)",
+  "version": "2.0.0-alpha.2",
   "description": "Run multi-step work as a small team of bots: layered delegation with independent reviewers, a skill dispatcher that scans the skills installed on this machine before routing subtasks, cross-agent shared memory, and a live dispatch panel in the right-hand side pane.",
   "logo": "assets/logo.svg",
   "author": {

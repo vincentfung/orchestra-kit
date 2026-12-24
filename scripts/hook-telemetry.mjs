@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // Optional hook that records tool activity for hosts without a readable
 // conversation transcript. Reads the hook payload from stdin and appends
 // normalized events to the dispatch store. Always prints {} and exits 0 so it

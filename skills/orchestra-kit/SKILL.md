@@ -1,10 +1,10 @@
 ---
 name: orchestra-kit
 description: Run multi-step work as a small team of bots. Use when a task has several deliverables, touches many files, needs an independent review, or should be split across subagents and external CLI agents. Covers roles, task cards, delegation briefs, verification by command, escalation to the user, and the live Orchestra Dispatch panel.
-license: MIT with Commons Clause v1.0 (see LICENSE)
+license: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial (see LICENSE and COMMERCIAL-LICENSE.md)
 compatibility: Written for Antigravity; the method is host-neutral. Helper scripts need Node.js 22 or newer.
 metadata:
-  version: "2.0.0-alpha.1"
+  version: "2.0.0-alpha.2"
 ---
 
 # Orchestra Kit
@@ -54,3 +54,7 @@ Do small jobs yourself. Reach for a team only when the work has two or more inde
 - `team-memory`: read and propose shared memory.
 - `external-delegation`: send bulk, well-specified work to another vendor's CLI agent.
 - `team-handover`: leave the project in a state anyone can resume.
+
+## Multi-host bug reports & maintenance
+
+Follow the Hub-and-Spoke SOP in `CONTRIBUTING.md` at the repository root: diagnose and fix host-specific adapters in a branch/worktree of the source repo only — never hot-edit installed plugin caches, and report shared-core bugs with redacted samples and a failing test case.

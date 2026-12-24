@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // Target registry, resolver, and unified build/verify dispatcher.
 
 import path from 'node:path';

@@ -1,4 +1,6 @@
-// Antigravity target builder & verifier (clean-room layout matching v1.3.0 / 2.0.0-alpha.1).
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
+// Antigravity target builder & verifier (clean-room layout matching v1.3.0 / 2.0.0-alpha.2).
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,6 +22,7 @@ const REQUIRED_FILES = [
   'plugin.json',
   'hooks.json',
   'LICENSE',
+  'COMMERCIAL-LICENSE.md',
   'NOTICE',
   'README.md',
   'assets/logo.svg',

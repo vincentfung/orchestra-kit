@@ -305,6 +305,11 @@ body {
 .st-legend-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--st-muted); min-width: 0; }
 .st-legend-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-sprite { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
+.st-brand-foot {
+  margin-top: 4px; padding: 6px 2px 2px; border-top: 1px solid var(--st-border);
+  font-size: 10px; line-height: 1.3; color: var(--st-muted); opacity: 0.72; text-align: center;
+  user-select: none;
+}
 </style>
 </head>
 <body>
@@ -1355,6 +1360,11 @@ body {
     return el('div', { 'class': 'st-foot' }, parts.map(function (p) { return el('span', { text: p }); }));
   }
 
+  function brandFooter() {
+    return el('div', { 'class': 'st-brand-foot', 'data-attribution': 'orchestra-kit' },
+      el('span', { text: 'Orchestra Kit (Universal Edition) \u00b7 \u00a9 2026 vincent \u00b7 AGPL-3.0 / Commercial' }));
+  }
+
   function render(snap) {
     lastSnap = snap;
     var frag = document.createDocumentFragment();
@@ -1365,6 +1375,7 @@ body {
       [progressSection(snap), botsSection(snap), toolsSection(snap), boardSection(snap), skillsSection(snap), memorySection(snap), legendSection(), footer(snap)]
         .forEach(function (n) { if (n) frag.appendChild(n); });
     }
+    frag.appendChild(brandFooter());
     var hadSearchFocus = document.activeElement === memSearchEl;
     var selStart = hadSearchFocus ? memSearchEl.selectionStart : 0;
     var selEnd = hadSearchFocus ? memSearchEl.selectionEnd : 0;

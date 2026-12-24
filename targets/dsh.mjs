@@ -16,7 +16,7 @@ import {
   writeText,
 } from './common.mjs';
 
-const LICENSE_SPDX = 'MIT with Commons Clause v1.0';
+const LICENSE_SPDX = 'AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial';
 const DSH_FORBIDDEN = ['tests', 'docs', '.git', 'node_modules', 'dist'];
 
 const REQUIRED_FILES = [
@@ -25,6 +25,7 @@ const REQUIRED_FILES = [
   'index.mjs',
   'hooks/hooks.json',
   'LICENSE',
+  'COMMERCIAL-LICENSE.md',
   'NOTICE',
   'README.md',
   'assets/logo.svg',
@@ -67,7 +68,9 @@ function buildCordisPatchYml() {
 }
 
 function buildCordisIndexMjs() {
-  return `// Zero-dependency Cordis ESM plugin for DeepSeekHarness (dsh).
+  return `// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
+// Zero-dependency Cordis ESM plugin for DeepSeekHarness (dsh).
 import { createMcpHandler } from './lib/mcp/server.mjs';
 import { emitEvent } from './lib/dispatch-hub/store.mjs';
 import { ensureHostPanel } from './scripts/panel.mjs';

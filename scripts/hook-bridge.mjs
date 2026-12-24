@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // Unified multi-host hook CLI entrypoint.
 // Usage:
 //   node scripts/hook-bridge.mjs --host <auto|antigravity|codex|zcode|dsh> --event <session-start|post-tool|post-invocation|stop>

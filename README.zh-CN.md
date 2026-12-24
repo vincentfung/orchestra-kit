@@ -1,8 +1,10 @@
-# Orchestra Kit (`orchestra-kit`)
+# Orchestra Kit (Universal Edition) (`orchestra-kit`)
 
-[English](README.md) · **简体中文** · `v1.3.0` · Node.js 22+ · [许可协议](LICENSE)
+[English](README.md) · **简体中文** · `v2.0.0-alpha.2` · Node.js 22+ · [开源许可](LICENSE) · [商业双授权](COMMERCIAL-LICENSE.md) · [多宿主维护 SOP](CONTRIBUTING.md)
 
-**给 Antigravity 组一支 AI 交响乐团。** 主会话当指挥，把需求拆成能单独验收的任务，为每项任务匹配技能，再让多个 Agent 分头执行。你可以在右侧的 **Orchestra Dispatch** 面板里看到谁在改代码、哪条命令失败了、哪些项目约定能留给下次使用。
+**给 Antigravity / Codex / Zcode / DeepSeekHarness 组一支 AI 交响乐团。** 主会话当指挥，把需求拆成能单独验收的任务，为每项任务匹配技能，再让多个 Agent 分头执行。你可以在宿主隔离的 **Orchestra Dispatch** 面板里实时看到谁在改代码、哪条命令失败了、哪些项目约定能留给下次使用。
+
+> **历史 1.x 归档**：`v1.0.0`–`v1.3.0`（Antigravity 单宿主版）保留在 `release/1.x` 分支与 `v1.3.0` tag 下，沿用原 `MIT License with Commons Clause v1.0`。从 `v2.0.0-alpha.2` 起升级为 **Orchestra Kit (Universal Edition)**，采用 **`AGPL-3.0-only` + 第 7(b) 条署名条款 / 商业双授权**。
 
 <p align="center">
   <img src="docs/images/orchestra-architecture.jpg" width="32%" alt="Orchestra Kit 的主会话指挥多个 Agent 协作" />
@@ -110,8 +112,8 @@ npm run panel
 
 ## 进一步阅读
 
-[团队编排](skills/orchestra-kit/SKILL.md) · [技能调度](skills/skill-dispatcher/SKILL.md) · [共享记忆](skills/team-memory/SKILL.md) · [面板源码](lib/dispatch-hub/panel.html) · [架构设计](docs/DESIGN.md)
+[团队编排](skills/orchestra-kit/SKILL.md) · [技能调度](skills/skill-dispatcher/SKILL.md) · [共享记忆](skills/team-memory/SKILL.md) · [面板源码](lib/dispatch-hub/panel.html) · [架构设计](docs/DESIGN.md) · [维护 SOP](CONTRIBUTING.md)
 
 ---
 
-作者 `vincent` · MIT License with Commons Clause v1.0。许可条件包含对销售软件的限制，详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
+作者 `vincent` · `AGPL-3.0-only`（含 Section 7(b) 源码与界面署名附加条款）或商业双授权（`LicenseRef-OrchestraKit-Commercial`）。闭源集成、去署名换皮或商业发行须另行授权，详见 [LICENSE](LICENSE)、[COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) 与 [NOTICE](NOTICE)。

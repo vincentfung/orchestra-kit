@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // Codex target builder & verifier (Codex CLI + 0.174 cache compatibility).
 
 import fs from 'node:fs';
@@ -20,7 +22,7 @@ import {
   writeText,
 } from './common.mjs';
 
-const LICENSE_SPDX = 'MIT with Commons Clause v1.0';
+const LICENSE_SPDX = 'AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial';
 
 const REQUIRED_FILES = [
   'plugin.json',
@@ -30,6 +32,7 @@ const REQUIRED_FILES = [
   'hooks/hooks.json',
   'AGENTS.snippet.md',
   'LICENSE',
+  'COMMERCIAL-LICENSE.md',
   'NOTICE',
   'README.md',
   'assets/logo.svg',
@@ -42,7 +45,7 @@ const REQUIRED_FILES = [
 function buildCodexManifest(rootManifest) {
   return {
     name: 'orchestra-kit',
-    displayName: rootManifest.displayName || 'Orchestra Kit',
+    displayName: rootManifest.displayName || 'Orchestra Kit (Universal Edition)',
     version: rootManifest.version,
     description: rootManifest.description,
     author: {
@@ -77,6 +80,9 @@ Whenever Orchestra Kit is enabled and used in Codex, ALWAYS call \`orchestra_pan
 node ./scripts/panel.mjs --host codex
 \`\`\`
 (Add \`--open\` only as a fallback when no built-in browser is available.)
+
+## Maintenance SOP (Hub-and-Spoke)
+When diagnosing or fixing Codex issues, follow \`CONTRIBUTING.md\` in the source repo: never hot-edit \`~/.codex/plugins/cache/\`; edit only \`lib/adapters/transcripts/codex.mjs\`, \`targets/codex.mjs\`, and \`tests/adapter-codex.test.mjs\` directly, and escalate shared-core issues with redacted samples and a failing test case.
 `;
 }
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // Zcode target builder & verifier.
 
 import fs from 'node:fs';
@@ -19,13 +21,14 @@ import {
   writeJson,
 } from './common.mjs';
 
-const LICENSE_SPDX = 'MIT with Commons Clause v1.0';
+const LICENSE_SPDX = 'AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial';
 
 const REQUIRED_FILES = [
   '.zcode-plugin/plugin.json',
   '.mcp.json',
   'hooks/hooks.json',
   'LICENSE',
+  'COMMERCIAL-LICENSE.md',
   'NOTICE',
   'README.md',
   'assets/logo.svg',

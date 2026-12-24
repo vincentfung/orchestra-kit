@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // Task board for a multi-bot job: cards, owners, file leases, dependencies.
 //
 //   node scripts/board.mjs init [--goal "text"]

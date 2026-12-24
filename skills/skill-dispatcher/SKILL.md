@@ -1,10 +1,10 @@
 ---
 name: skill-dispatcher
 description: Unified skill discovery and subtask routing. Scans the host machine's installed skill directories before dispatching, decomposes multi-deliverable requests into a subtask DAG, scores and selects the best skill per subtask, and wires assigned skills into subagent briefs. Use whenever a task spans multiple deliverables, asks which skill to use, needs end-to-end orchestration, or runs inside orchestra-kit.
-license: MIT with Commons Clause v1.0 (see LICENSE)
+license: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial (see LICENSE and COMMERCIAL-LICENSE.md)
 compatibility: Built for Antigravity, Claude Code, and Codex. Helper scripts require Node.js 22+ (24 or newer recommended).
 metadata:
-  version: "2.0.0-alpha.1"
+  version: "2.0.0-alpha.2"
 ---
 
 # Skill Dispatcher

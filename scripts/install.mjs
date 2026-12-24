@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// Cross-host installer for Orchestra Kit v2.0.0-alpha.1.
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
+// Cross-host installer for Orchestra Kit (Universal Edition) v2.0.0-alpha.2.
 // Installs safely with per-host backups onto:
 //   - antigravity (~/.gemini/config/plugins/orchestra-kit)
 //   - codex       (~/.codex/plugins/cache/personal/orchestra-kit/<version> + `codex mcp add`)
@@ -151,7 +153,7 @@ function readPluginMeta(manifestPath, fallbackRoot = ROOT) {
   if (fs.existsSync(rootManifestPath)) {
     return JSON.parse(fs.readFileSync(rootManifestPath, 'utf8'));
   }
-  return { name: 'orchestra-kit', version: '2.0.0-alpha.1' };
+  return { name: 'orchestra-kit', version: '2.0.0-alpha.2' };
 }
 
 export function installCodex(out, { env = process.env, dryRun = false, skipMcp = false, root = ROOT } = {}) {

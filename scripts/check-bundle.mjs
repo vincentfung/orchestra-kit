@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // Static checks for the plugin source tree. Usage: node scripts/check-bundle.mjs [root]
 
 import fs from 'node:fs';
@@ -9,8 +11,9 @@ import { verifyTarget } from '../targets/index.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const HOOK_EVENTS = new Set(['SessionStart', 'PreToolUse', 'PostToolUse', 'PreInvocation', 'PostInvocation', 'Stop']);
-const LICENSE_HEAD = 'MIT License with Commons Clause v1.0';
-const SKILL_LICENSE = 'MIT with Commons Clause v1.0 (see LICENSE)';
+const LICENSE_HEAD = 'GNU AFFERO GENERAL PUBLIC LICENSE';
+const SPDX_EXPR = 'AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial';
+const SKILL_LICENSE = 'AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial (see LICENSE and COMMERCIAL-LICENSE.md)';
 const UNSAFE_DOM = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b|\beval\s*\(/;
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist']);
 const TEXT_EXT = new Set(['.md', '.mjs', '.cjs', '.js', '.json', '.html', '.svg', '.txt', '.yml', '.yaml']);
@@ -159,15 +162,20 @@ function checkLicense(root, errors) {
   if (!text.startsWith(LICENSE_HEAD)) errors.push(`LICENSE must start with "${LICENSE_HEAD}"`);
   const flat = text.replace(/\s+/g, ' ');
   for (const needle of [
-    'the right to Sell the Software.',
+    'Version 3, 19 November 2007',
+    'Additional Terms under Section 7(b)',
     'Licensor: vincent',
     'Copyright (c) 2026 vincent',
-    'THE SOFTWARE IS PROVIDED "AS IS"',
+    'COMMERCIAL-LICENSE.md',
   ]) {
     if (!flat.includes(needle)) errors.push(`LICENSE missing: ${needle}`);
   }
   if (/Justin Chen|interjc/i.test(text)) errors.push('LICENSE must not name earlier authors');
   if (!fs.existsSync(path.join(root, 'NOTICE'))) errors.push('NOTICE missing');
+  if (!fs.existsSync(path.join(root, 'COMMERCIAL-LICENSE.md'))) errors.push('COMMERCIAL-LICENSE.md missing');
+  if (fs.existsSync(path.join(root, 'plugin.json')) && !fs.existsSync(path.join(root, 'CONTRIBUTING.md'))) {
+    errors.push('CONTRIBUTING.md missing');
+  }
   return text;
 }
 
@@ -181,7 +189,18 @@ function checkContent(root, errors) {
     const text = fs.readFileSync(file, 'utf8');
     for (const re of personal) if (re.test(text)) errors.push(`${r}: contains a personal filesystem path`);
     for (const re of secrets) if (re.test(text)) errors.push(`${r}: contains a secret-like literal`);
-    if (r.startsWith('lib/dispatch-hub/panel.html') && UNSAFE_DOM.test(text)) errors.push(`${r}: unsafe DOM API (use textContent / createElement)`);
+    if (r.startsWith('lib/dispatch-hub/panel.html')) {
+      if (UNSAFE_DOM.test(text)) errors.push(`${r}: unsafe DOM API (use textContent / createElement)`);
+      if (!text.includes('Orchestra Kit (Universal Edition)') || !text.includes('vincent') || !text.includes('AGPL-3.0')) {
+        errors.push(`${r}: missing required Section 7(b) UI attribution footer`);
+      }
+    }
+    if (
+      /^(?:lib|scripts|targets|sidecars)\/.+\.mjs$/.test(r)
+      && (!text.includes(`SPDX-License-Identifier: ${SPDX_EXPR}`) || !text.includes('Copyright (c) 2026 vincent'))
+    ) {
+      errors.push(`${r}: missing SPDX/copyright header`);
+    }
     if (/^(skills|agents)\//.test(r) && /Justin Chen|interjc|subagent-team-skills|subagent[-_ ]team/i.test(text)) errors.push(`${r}: references earlier project`);
   }
 }

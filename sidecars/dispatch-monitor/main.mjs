@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // Sidecar entry point. Antigravity starts this process and supplies the
 // loopback port and an access token through environment variables. Without
 // them (manual run, other agents) it picks a free port and prints the URL.
@@ -14,7 +16,7 @@ const hostScope = (env.ORCHESTRA_KIT_HOST_SCOPE || 'antigravity').trim().toLower
 const panel = await startServer({
   port: Number.isInteger(port) && port > 0 && port < 65536 ? port : 0,
   token,
-  version: env.ORCHESTRA_KIT_PANEL_VERSION || '2.0.0-alpha.1',
+  version: env.ORCHESTRA_KIT_PANEL_VERSION || '2.0.0-alpha.2',
   hostScope,
   hub: createHub({ env, hostScope }),
   env,

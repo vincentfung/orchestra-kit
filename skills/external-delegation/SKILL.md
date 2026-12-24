@@ -1,10 +1,10 @@
 ---
 name: external-delegation
 description: Hand well-specified bulk work (translations, mechanical refactors, test backfills, second-opinion reviews) to another vendor's CLI agent such as agy, Codex or OpenCode, through a small runner that captures output, enforces a timeout and reports the job to the Orchestra Dispatch panel. Use when the Director decides a card is cheap to specify and expensive to type.
-license: MIT with Commons Clause v1.0 (see LICENSE)
+license: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial (see LICENSE and COMMERCIAL-LICENSE.md)
 compatibility: Needs Node.js 22 or newer and the target CLI already installed and signed in by the user.
 metadata:
-  version: "2.0.0-alpha.1"
+  version: "2.0.0-alpha.2"
 ---
 
 # External delegation

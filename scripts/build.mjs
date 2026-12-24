@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // Build (and optionally install) the Antigravity plugin bundle.
 //
 //   node scripts/build.mjs [--out dir] [--install] [--install-dir dir] [--skip-tests] [--force]

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // Run another vendor's CLI agent as a bounded, logged job.
 //
 //   node scripts/run-external.mjs probe [--also name]

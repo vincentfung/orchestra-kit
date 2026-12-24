@@ -1,8 +1,10 @@
-# Orchestra Kit (`orchestra-kit`)
+# Orchestra Kit (Universal Edition) (`orchestra-kit`)
 
-**English** · [简体中文](README.zh-CN.md) · **Version**: `1.3.0` · **Author**: `vincent` · **License**: MIT License with Commons Clause v1.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE))
+**English** · [简体中文](README.zh-CN.md) · **Version**: `2.0.0-alpha.2` · **Author**: `vincent` · **License**: `AGPL-3.0-only` (+ Section 7(b)) / Commercial Dual License (see [LICENSE](LICENSE), [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md), and [NOTICE](NOTICE))
 
-A clean-room Antigravity orchestration plugin uniting four capabilities into a single zero-dependency Node.js (>= 22) bundle:
+A clean-room, multi-host orchestration plugin (**Antigravity**, **Codex**, **Zcode**, and **DeepSeekHarness**) uniting four capabilities into a single zero-dependency Node.js (>= 22) codebase.
+
+> **Historical 1.x archive**: Versions `1.0.0`–`1.3.0` remain preserved on branch `release/1.x` and tag `v1.3.0` under `MIT License with Commons Clause v1.0`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the Hub-and-Spoke multi-host maintenance SOP.
 
 <p align="center">
   <img src="docs/images/orchestra-architecture.jpg" width="32%" alt="Orchestra Kit coordinating subagents from the Director session" />

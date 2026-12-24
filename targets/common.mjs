@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // Shared clean-room target compilation helpers for Antigravity, Codex, Zcode, and DeepSeekHarness.
 
 import fs from 'node:fs';
@@ -88,7 +90,7 @@ export function copyTree(src, dst, opts = {}) {
 
 export function copyRuntimeFiles(root, out, opts = {}) {
   fs.mkdirSync(out, { recursive: true });
-  for (const file of ['LICENSE', 'NOTICE', 'README.md']) {
+  for (const file of ['LICENSE', 'COMMERCIAL-LICENSE.md', 'NOTICE', 'README.md']) {
     const src = path.join(root, file);
     if (fs.existsSync(src)) {
       fs.copyFileSync(src, path.join(out, file));
