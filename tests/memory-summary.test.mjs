@@ -8,7 +8,9 @@ import {
   computeDigestHash,
   createSummaryService,
   detectSummaryProvider,
+  detectSummaryProviders,
   parseDigestJson,
+  resolveCommand,
 } from '../lib/dispatch-hub/memory-summary.mjs';
 import { makeTempDir, removeDir } from './helpers/tmp.mjs';
 
@@ -143,5 +145,24 @@ describe('memory-summary engine', () => {
   test('detectSummaryProvider respects ORCHESTRA_KIT_SUMMARY_PROVIDER=none', () => {
     const prov = detectSummaryProvider({ ORCHESTRA_KIT_SUMMARY_PROVIDER: 'none' }, { home: path.join(tmp, 'none') });
     assert.deepEqual(prov, { available: false, provider: 'none' });
+  });
+
+  test('resolveCommand prefers PATHEXT (.cmd/.exe) on Windows over extensionless shim, and detectSummaryProviders lists fallbacks', () => {
+    const binDir = path.join(tmp, 'win-bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.writeFileSync(path.join(binDir, 'claude'), '#!/bin/sh\necho posix\n');
+    fs.writeFileSync(path.join(binDir, 'claude.cmd'), '@echo off\r\n');
+    fs.writeFileSync(path.join(binDir, 'codex.cmd'), '@echo off\r\n');
+
+    const env = { PATH: binDir, PATHEXT: '.EXE;.CMD;.BAT;.COM' };
+    const found = resolveCommand('claude', env);
+    if (process.platform === 'win32') {
+      assert.equal(path.basename(found).toLowerCase(), 'claude.cmd');
+    } else {
+      assert.ok(found);
+    }
+
+    const list = detectSummaryProviders(env, { home: path.join(tmp, 'multi-prov') });
+    assert.deepEqual(list.map((p) => p.cli), ['claude', 'codex']);
   });
 });

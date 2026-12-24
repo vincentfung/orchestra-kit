@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   listZcodeTranscripts,
+  resolveActiveZcodeSession,
   zcodeRolloutDir,
   ZcodeStepTranslator,
   zcodeTranscriptPath,
@@ -286,5 +287,61 @@ describe('zcode rollout adapter', () => {
     tr.reset();
     const afterReset = tr.translate(rec2);
     assert.ok(afterReset.some((e) => e.kind === 'session.start' && e.title === 'Run failing test'));
+  });
+
+  test('strips <system-reminder> from Zcode titles and resolves concurrent active sessions safely', () => {
+    const rec = {
+      type: 'model_io',
+      sessionId: 'sess_clean-1',
+      completedAt: '2026-12-24T08:00:00Z',
+      request: {
+        messages: [
+          { role: 'user', content: '<system-reminder>\nCodebase and user instructions are shown below.\n</system-reminder>' },
+          { role: 'user', content: 'Actual Zcode acceptance task' },
+        ],
+      },
+      response: { finishReason: 'stop', text: 'Done', toolCalls: [], usage: { inputTokens: 5, outputTokens: 2 } },
+    };
+    const { state, snap } = foldRecords([rec], 'sess_clean-1');
+    assert.equal(snap.session.title, 'Actual Zcode acceptance task');
+    assert.equal(state.summary.lastAsk, 'Actual Zcode acceptance task');
+    assert.equal(state.summary.userTurns, 1);
+
+    const root = makeTempDir('zcode-resolve-');
+    try {
+      const rolloutDir = path.join(root, 'rollout');
+      const kitHome = path.join(root, 'kit');
+      const projA = path.join(root, 'proj-alpha');
+      const projB = path.join(root, 'proj-beta');
+      fs.mkdirSync(rolloutDir, { recursive: true });
+      fs.mkdirSync(path.join(kitHome, 'telemetry'), { recursive: true });
+
+      const fA = path.join(rolloutDir, 'model-io-sess_alpha-1111.jsonl');
+      const fB = path.join(rolloutDir, 'model-io-sess_beta-2222.jsonl');
+      const fSub = path.join(rolloutDir, 'model-io-sess_subagent_agent_9999.jsonl');
+      fs.writeFileSync(fA, JSON.stringify({ request: { messages: [{ role: 'user', content: `Working in ${projA}` }] } }) + '\n');
+      fs.writeFileSync(fB, JSON.stringify({ request: { messages: [{ role: 'user', content: `Working in ${projB}` }] } }) + '\n');
+      fs.writeFileSync(fSub, JSON.stringify({ request: { messages: [{ role: 'user', content: `Subagent in ${projA}` }] } }) + '\n');
+
+      const now = Date.now();
+      fs.utimesSync(fA, new Date(now - 5000), new Date(now - 5000));
+      fs.utimesSync(fB, new Date(now - 1000), new Date(now - 1000));
+      fs.utimesSync(fSub, new Date(now), new Date(now));
+
+      const env = { ZCODE_ROLLOUT_DIR: rolloutDir, ORCHESTRA_KIT_HOME: kitHome };
+      // Matches projA even though fB and fSub are newer!
+      assert.equal(resolveActiveZcodeSession({ env, projectDir: projA }), 'sess_alpha-1111');
+      // Sticky preference prevents jumping to newer concurrent session fB
+      assert.equal(resolveActiveZcodeSession({ env, preferSessionId: 'sess_alpha-1111' }), 'sess_alpha-1111');
+
+      // Hook registry wins immediately when present
+      const normA = path.resolve(projA).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+      fs.writeFileSync(path.join(kitHome, 'telemetry', 'active-sessions-zcode.json'), JSON.stringify({
+        byCwd: { [normA]: { session: 'sess_hook-override', ts: now } },
+      }));
+      assert.equal(resolveActiveZcodeSession({ env, projectDir: projA }), 'sess_hook-override');
+    } finally {
+      removeDir(root);
+    }
   });
 });

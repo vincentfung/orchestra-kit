@@ -1,0 +1,1120 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
+// memory-sync.mjs - Multi-directional GitHub sync engine for Orchestra Kit shared memory
+// (~/.agents/memory <-> private GitHub repo UniversalMemory-OrchestraKitCreated).
+// Zero third-party dependencies.
+
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  TYPES,
+  containsSecret,
+  initMemoryStore,
+  rebuildIndex,
+  resolveStateDir,
+  resolveStoreDir,
+} from './team-memory.mjs';
+
+export const DEFAULT_SYNC_REPO = 'UniversalMemory-OrchestraKitCreated';
+export const SYNC_CONFIG_FILE = 'memory-sync.json';
+export const PROMOTED_HASHES_FILE = '.orchestra-promoted-hashes.json';
+const SYNC_LOCK_FILE = '.sync.lock';
+const WRITE_LOCK_FILE = '.write.lock';
+const DEBOUNCE_MARKER_FILE = 'memory-sync-push.marker';
+const GIT_AUTHOR_ARGS = ['-c', 'user.name=orchestra-kit', '-c', 'user.email=memory@orchestra-kit.local'];
+
+const GITIGNORE_ENTRIES = [
+  '.write.lock',
+  '.sync.lock',
+  '*.tmp',
+  '*.bak',
+  '.DS_Store',
+  'Thumbs.db',
+];
+
+const DEFAULT_SYNC_CONFIG = {
+  version: 1,
+  mode: 'unconfigured',
+  repoName: DEFAULT_SYNC_REPO,
+  remoteUrl: '',
+  branch: 'main',
+  deviceId: '',
+  syncRole: 'primary',
+  debounceSec: 30,
+  intervalMin: 15,
+  lastSyncAt: null,
+  lastStatus: 'unconfigured',
+  lastError: '',
+  pendingCommits: 0,
+};
+
+function sanitizeDeviceId(raw) {
+  const s = String(raw || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+  if (/^[a-z0-9][a-z0-9-]{2,23}$/.test(s)) return s;
+  return '';
+}
+
+export function generateDeviceId(env = process.env) {
+  if (env?.ORCHESTRA_KIT_DEVICE_ID) {
+    const custom = sanitizeDeviceId(env.ORCHESTRA_KIT_DEVICE_ID);
+    if (custom) return custom;
+  }
+  const osTag = process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'mac' : 'lnx';
+  const hostShort = String(os.hostname() || 'host').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) || 'host';
+  const suffix = randomBytes(2).toString('hex');
+  return sanitizeDeviceId(`${osTag}-${hostShort}-${suffix}`) || `${osTag}-${suffix}`;
+}
+
+export function syncConfigPath(env = process.env) {
+  return path.join(resolveStateDir(env), SYNC_CONFIG_FILE);
+}
+
+function writeJsonAtomic(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  try {
+    fs.renameSync(tmp, file);
+  } catch {
+    fs.writeFileSync(file, fs.readFileSync(tmp));
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+export function stripUrlCredentials(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  try {
+    if (/^https?:\/\//i.test(s)) {
+      const u = new URL(s);
+      u.username = '';
+      u.password = '';
+      return u.toString();
+    }
+  } catch {
+    // non-URL remote path
+  }
+  return s;
+}
+
+export function loadSyncConfig(env = process.env) {
+  const file = syncConfigPath(env);
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const mode = ['unconfigured', 'local-only', 'github'].includes(String(raw.mode))
+      ? String(raw.mode)
+      : DEFAULT_SYNC_CONFIG.mode;
+    const syncRole = raw.syncRole === 'replica' ? 'replica' : 'primary';
+    return {
+      file,
+      exists: true,
+      config: {
+        ...DEFAULT_SYNC_CONFIG,
+        ...raw,
+        mode,
+        syncRole,
+        repoName: String(raw.repoName || DEFAULT_SYNC_REPO).trim() || DEFAULT_SYNC_REPO,
+        remoteUrl: stripUrlCredentials(raw.remoteUrl),
+        branch: String(raw.branch || 'main').trim() || 'main',
+        deviceId: sanitizeDeviceId(raw.deviceId),
+        debounceSec: Number.isFinite(Number(raw.debounceSec)) ? Math.max(0, Number(raw.debounceSec)) : 30,
+        intervalMin: Number.isFinite(Number(raw.intervalMin)) ? Math.max(1, Number(raw.intervalMin)) : 15,
+        pendingCommits: Number.isFinite(Number(raw.pendingCommits)) ? Math.max(0, Number(raw.pendingCommits)) : 0,
+        lastError: String(raw.lastError || ''),
+      },
+    };
+  } catch {
+    return { file, exists: false, config: { ...DEFAULT_SYNC_CONFIG } };
+  }
+}
+
+export function saveSyncConfig(nextConfig, env = process.env) {
+  const file = syncConfigPath(env);
+  const clean = {
+    ...DEFAULT_SYNC_CONFIG,
+    ...nextConfig,
+    remoteUrl: stripUrlCredentials(nextConfig?.remoteUrl),
+    deviceId: sanitizeDeviceId(nextConfig?.deviceId),
+  };
+  writeJsonAtomic(file, clean);
+  return { file, config: clean };
+}
+
+export function ensureDeviceId(env = process.env) {
+  const loaded = loadSyncConfig(env);
+  if (loaded.config.deviceId) return loaded.config.deviceId;
+  if (!loaded.exists) return '';
+  const deviceId = generateDeviceId(env);
+  saveSyncConfig({ ...loaded.config, deviceId }, env);
+  return deviceId;
+}
+
+export function ensureGitIgnore(storeDir) {
+  fs.mkdirSync(storeDir, { recursive: true });
+  const giPath = path.join(storeDir, '.gitignore');
+  const existing = fs.existsSync(giPath) ? fs.readFileSync(giPath, 'utf8') : '';
+  const lines = new Set(existing.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
+  let changed = !fs.existsSync(giPath);
+  for (const entry of GITIGNORE_ENTRIES) {
+    if (!lines.has(entry)) {
+      lines.add(entry);
+      changed = true;
+    }
+  }
+  if (changed) {
+    fs.writeFileSync(giPath, `${[...lines].join('\n')}\n`, 'utf8');
+  }
+  return giPath;
+}
+
+function acquireFileLock(lockFile, { staleMs = 90_000, now = () => Date.now() } = {}) {
+  fs.mkdirSync(path.dirname(lockFile), { recursive: true });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const fd = fs.openSync(lockFile, 'wx');
+      fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, at: now() }), 'utf8');
+      fs.closeSync(fd);
+      return { lockFile };
+    } catch (err) {
+      if (err?.code !== 'EEXIST') return null;
+      try {
+        const st = fs.statSync(lockFile);
+        if (now() - st.mtimeMs > staleMs) {
+          fs.rmSync(lockFile, { force: true });
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
+function releaseFileLock(lock) {
+  if (!lock?.lockFile) return;
+  try {
+    fs.rmSync(lock.lockFile, { force: true });
+  } catch {
+    // ignore cleanup error
+  }
+}
+
+export function withGitAskPass(token, fn, env = process.env) {
+  const cleanToken = String(token || '').trim();
+  if (!cleanToken) {
+    return fn({ ...env, GIT_TERMINAL_PROMPT: '0' });
+  }
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'orchestra-askpass-'));
+  const scriptPath = process.platform === 'win32'
+    ? path.join(tmpDir, 'askpass.cmd')
+    : path.join(tmpDir, 'askpass.sh');
+  if (process.platform === 'win32') {
+    fs.writeFileSync(
+      scriptPath,
+      '@echo off\r\necho %1 | findstr /i "username" >nul && (echo x-access-token) || (echo %ORCHESTRA_SYNC_TOKEN%)\r\n',
+      'utf8',
+    );
+  } else {
+    fs.writeFileSync(
+      scriptPath,
+      '#!/bin/sh\ncase "$1" in *Username*|*username*) echo x-access-token ;; *) echo "$ORCHESTRA_SYNC_TOKEN" ;; esac\n',
+      { encoding: 'utf8', mode: 0o700 },
+    );
+  }
+  try {
+    return fn({
+      ...env,
+      GIT_ASKPASS: scriptPath,
+      GIT_TERMINAL_PROMPT: '0',
+      ORCHESTRA_SYNC_TOKEN: cleanToken,
+    });
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // ignore temp cleanup failure
+    }
+  }
+}
+
+function runGit(args, { cwd, env = process.env, timeoutMs = 25_000 } = {}) {
+  const res = spawnSync('git', args, {
+    cwd,
+    env: { ...env, GIT_TERMINAL_PROMPT: '0' },
+    encoding: 'utf8',
+    timeout: timeoutMs,
+    windowsHide: true,
+  });
+  return {
+    ok: res.status === 0,
+    status: res.status ?? 1,
+    stdout: String(res.stdout || ''),
+    stderr: String(res.stderr || ''),
+    error: res.error?.message || '',
+  };
+}
+
+function parseGitHubRepoSlug(remoteUrl) {
+  const s = String(remoteUrl || '').trim();
+  const https = /^https?:\/\/(?:[^@]+@)?github\.com\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(s);
+  if (https) return `${https[1]}/${https[2]}`;
+  const ssh = /^git@github\.com:([^/\s]+)\/([^/\s]+?)(?:\.git)?$/i.exec(s);
+  if (ssh) return `${ssh[1]}/${ssh[2]}`;
+  return '';
+}
+
+function isLocalRemote(remoteUrl) {
+  const s = String(remoteUrl || '').trim();
+  if (!s) return false;
+  if (/^file:\/\//i.test(s)) return true;
+  if (/^[a-zA-Z]:[\\/]/.test(s)) return true;
+  if (s.startsWith('/') || s.startsWith('./') || s.startsWith('../')) return true;
+  return false;
+}
+
+export function checkGhAvailable(env = process.env) {
+  const res = spawnSync('gh', ['auth', 'status'], {
+    env,
+    encoding: 'utf8',
+    timeout: 5000,
+    windowsHide: true,
+  });
+  return res.status === 0;
+}
+
+export function verifyPrivateRemote(remoteUrl, {
+  env = process.env,
+  allowPublic = false,
+  checkRunner = null,
+} = {}) {
+  const clean = stripUrlCredentials(remoteUrl);
+  if (!clean) return { ok: false, reason: 'missing-remote' };
+  if (isLocalRemote(clean)) {
+    return { ok: true, isPrivate: true, kind: 'local', remoteUrl: clean };
+  }
+  const slug = parseGitHubRepoSlug(clean);
+  if (!slug) {
+    return { ok: true, isPrivate: null, kind: 'git', remoteUrl: clean };
+  }
+  if (allowPublic) {
+    return { ok: true, isPrivate: null, kind: 'github', slug, remoteUrl: clean };
+  }
+  if (typeof checkRunner === 'function') {
+    const res = checkRunner(slug, clean);
+    if (res?.isPrivate === false) {
+      return { ok: false, isPrivate: false, slug, reason: 'public-repo-rejected', remoteUrl: clean };
+    }
+    return { ok: true, isPrivate: Boolean(res?.isPrivate), kind: 'github', slug, remoteUrl: clean };
+  }
+  const ghRes = spawnSync('gh', ['repo', 'view', slug, '--json', 'isPrivate'], {
+    env,
+    encoding: 'utf8',
+    timeout: 8000,
+    windowsHide: true,
+  });
+  if (ghRes.status === 0) {
+    try {
+      const parsed = JSON.parse(String(ghRes.stdout || '{}'));
+      if (parsed.isPrivate === false) {
+        return { ok: false, isPrivate: false, slug, reason: 'public-repo-rejected', remoteUrl: clean };
+      }
+      if (parsed.isPrivate === true) {
+        return { ok: true, isPrivate: true, kind: 'github', slug, remoteUrl: clean };
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return {
+    ok: false,
+    isPrivate: null,
+    slug,
+    reason: 'privacy-unverified',
+    remoteUrl: clean,
+  };
+}
+
+export function scanStoreForSecrets(storeDir, relPaths = []) {
+  const flagged = [];
+  for (const rel of relPaths) {
+    const safeRel = String(rel || '').trim();
+    if (!safeRel || !/\.(?:md|markdown|txt|json|jsonl|yml|yaml)$/i.test(safeRel)) continue;
+    const abs = path.join(storeDir, safeRel);
+    if (!fs.existsSync(abs)) continue;
+    try {
+      const st = fs.statSync(abs);
+      if (!st.isFile() || st.size > 2 * 1024 * 1024) continue;
+      const content = fs.readFileSync(abs, 'utf8');
+      if (containsSecret(content)) flagged.push(safeRel.replace(/\\/g, '/'));
+    } catch {
+      // ignore unreadable transient file
+    }
+  }
+  return { ok: flagged.length === 0, files: flagged };
+}
+
+export function listConflictFiles(memoryDir) {
+  const out = [];
+  if (!memoryDir || !fs.existsSync(memoryDir)) return out;
+  for (const type of TYPES) {
+    const dir = path.join(memoryDir, type);
+    if (!fs.existsSync(dir)) continue;
+    try {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (e.isFile() && /\.conflict-[^/\\]+\.md$/i.test(e.name)) {
+          out.push(`${type}/${e.name}`);
+        }
+      }
+    } catch {
+      // ignore unreadable dir
+    }
+  }
+  return out.sort();
+}
+
+export function hashMemoryContent(text) {
+  return createHash('sha256').update(String(text || '').replace(/\r\n/g, '\n').trim(), 'utf8').digest('hex').slice(0, 16);
+}
+
+export function loadPromotedHashes(storeDir) {
+  const file = path.join(storeDir, PROMOTED_HASHES_FILE);
+  try {
+    const arr = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return new Set(Array.isArray(arr) ? arr.filter((x) => typeof x === 'string' && x) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function recordPromotedHash(storeDir, hash) {
+  if (!hash) return;
+  const set = loadPromotedHashes(storeDir);
+  if (set.has(hash)) return;
+  set.add(hash);
+  const sorted = [...set].sort();
+  if (sorted.length > 2000) sorted.splice(0, sorted.length - 2000);
+  writeJsonAtomic(path.join(storeDir, PROMOTED_HASHES_FILE), sorted);
+}
+
+function mergeHashArrays(textA, textB) {
+  const set = new Set();
+  for (const raw of [textA, textB]) {
+    try {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        for (const item of arr) {
+          if (typeof item === 'string' && item) set.add(item);
+        }
+      }
+    } catch {
+      // skip malformed side
+    }
+  }
+  return `${JSON.stringify([...set].sort(), null, 2)}\n`;
+}
+
+function countPendingCommits(storeDir, branch, env) {
+  if (!fs.existsSync(path.join(storeDir, '.git'))) return 0;
+  const ahead = runGit(['rev-list', '--count', `origin/${branch}..HEAD`], { cwd: storeDir, env, timeoutMs: 4000 });
+  const dirty = runGit(['status', '--porcelain'], { cwd: storeDir, env, timeoutMs: 4000 });
+  const aheadNum = ahead.ok ? Number.parseInt(ahead.stdout.trim(), 10) || 0 : 0;
+  const dirtyLines = dirty.ok ? dirty.stdout.split(/\r?\n/).filter(Boolean).length : 0;
+  return aheadNum + (dirtyLines > 0 ? 1 : 0);
+}
+
+export function getSyncStatus({ storeDir = null, env = process.env } = {}) {
+  const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
+  const { config, exists } = loadSyncConfig(env);
+  const conflicts = listConflictFiles(sDir);
+  const isGitRepo = fs.existsSync(path.join(sDir, '.git'));
+  const pendingCommits = config.mode === 'github' && isGitRepo
+    ? countPendingCommits(sDir, config.branch, env)
+    : 0;
+  let lastStatus = config.lastStatus;
+  if (!exists) lastStatus = 'unconfigured';
+  else if (config.mode === 'local-only') lastStatus = 'local-only';
+  else if (conflicts.length > 0 && lastStatus !== 'blocked-secret') lastStatus = 'conflict';
+  else if (pendingCommits > 0 && lastStatus === 'synced') lastStatus = 'pending';
+
+  return {
+    configured: exists && config.mode !== 'unconfigured',
+    mode: config.mode,
+    repoName: config.repoName || DEFAULT_SYNC_REPO,
+    remoteUrl: stripUrlCredentials(config.remoteUrl),
+    branch: config.branch,
+    deviceId: config.deviceId,
+    syncRole: config.syncRole,
+    isGitRepo,
+    lastSyncAt: config.lastSyncAt,
+    lastStatus,
+    lastError: config.lastError || '',
+    pendingCommits,
+    conflicts,
+  };
+}
+
+function resolveCuratedConflictFile(storeDir, relPath, deviceId, env) {
+  const normRel = relPath.replace(/\\/g, '/');
+  const abs = path.join(storeDir, normRel);
+  const ours = runGit(['show', `:2:${normRel}`], { cwd: storeDir, env });
+  const theirs = runGit(['show', `:3:${normRel}`], { cwd: storeDir, env });
+  const localContent = ours.ok ? ours.stdout : (fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : '');
+  const remoteContent = theirs.ok ? theirs.stdout : localContent;
+
+  const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const ext = path.extname(normRel) || '.md';
+  const base = normRel.slice(0, -ext.length);
+  const dev = sanitizeDeviceId(deviceId) || 'local';
+  const forkRel = `${base}.conflict-${dev}-${ts}${ext}`;
+  const forkAbs = path.join(storeDir, forkRel);
+
+  // Keep remote as canonical and preserve local divergent copy alongside it
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, remoteContent, 'utf8');
+  if (localContent && localContent.trim() !== remoteContent.trim()) {
+    fs.writeFileSync(forkAbs, localContent, 'utf8');
+    runGit(['add', forkRel], { cwd: storeDir, env });
+  }
+  runGit(['add', normRel], { cwd: storeDir, env });
+  return forkRel;
+}
+
+function resolveRebaseConflicts(storeDir, deviceId, env) {
+  const createdForks = [];
+  for (let round = 0; round < 10; round += 1) {
+    const u = runGit(['diff', '--name-only', '--diff-filter=U'], { cwd: storeDir, env });
+    const files = u.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (files.length === 0) {
+      const cont = runGit([...GIT_AUTHOR_ARGS, 'rebase', '--continue'], {
+        cwd: storeDir,
+        env: { ...env, GIT_EDITOR: 'true' },
+      });
+      if (cont.ok) return { ok: true, forks: createdForks };
+      if (!/rebase/i.test(cont.stderr + cont.stdout)) {
+        return { ok: false, forks: createdForks, error: cont.stderr || cont.stdout };
+      }
+      continue;
+    }
+
+    for (const rel of files) {
+      const norm = rel.replace(/\\/g, '/');
+      if (norm === 'MEMORY.md') {
+        runGit(['checkout', '--ours', '--', 'MEMORY.md'], { cwd: storeDir, env });
+        rebuildIndex(storeDir);
+        runGit(['add', 'MEMORY.md'], { cwd: storeDir, env });
+      } else if (norm === PROMOTED_HASHES_FILE) {
+        const a = runGit(['show', `:2:${norm}`], { cwd: storeDir, env });
+        const b = runGit(['show', `:3:${norm}`], { cwd: storeDir, env });
+        fs.writeFileSync(path.join(storeDir, norm), mergeHashArrays(a.stdout, b.stdout), 'utf8');
+        runGit(['add', norm], { cwd: storeDir, env });
+      } else if (/^(?:user|feedback|project|reference)\/.+\.md$/i.test(norm)) {
+        createdForks.push(resolveCuratedConflictFile(storeDir, norm, deviceId, env));
+      } else {
+        // Append-friendly inbox or other files: prefer union merge keeping both sides without conflict markers
+        const a = runGit(['show', `:2:${norm}`], { cwd: storeDir, env });
+        const b = runGit(['show', `:3:${norm}`], { cwd: storeDir, env });
+        const merged = [a.stdout.trimEnd(), b.stdout.trimStart()].filter(Boolean).join('\n\n') + '\n';
+        fs.writeFileSync(path.join(storeDir, norm), merged, 'utf8');
+        runGit(['add', norm], { cwd: storeDir, env });
+      }
+    }
+
+    const cont = runGit([...GIT_AUTHOR_ARGS, 'rebase', '--continue'], {
+      cwd: storeDir,
+      env: { ...env, GIT_EDITOR: 'true' },
+    });
+    if (cont.ok) return { ok: true, forks: createdForks };
+  }
+  runGit(['rebase', '--abort'], { cwd: storeDir, env });
+  return { ok: false, forks: createdForks, error: 'rebase conflict resolution exceeded limit' };
+}
+
+function ensureLocalRepo(storeDir, remoteUrl, branch, env) {
+  initMemoryStore(storeDir);
+  ensureGitIgnore(storeDir);
+  if (!fs.existsSync(path.join(storeDir, '.git'))) {
+    const init = runGit(['init', '-b', branch], { cwd: storeDir, env });
+    if (!init.ok) {
+      runGit(['init'], { cwd: storeDir, env });
+      runGit(['checkout', '-B', branch], { cwd: storeDir, env });
+    }
+  }
+  if (remoteUrl) {
+    const clean = stripUrlCredentials(remoteUrl);
+    const hasOrigin = runGit(['remote', 'get-url', 'origin'], { cwd: storeDir, env });
+    if (hasOrigin.ok) runGit(['remote', 'set-url', 'origin', clean], { cwd: storeDir, env });
+    else runGit(['remote', 'add', 'origin', clean], { cwd: storeDir, env });
+  }
+}
+
+export function syncPull({ storeDir = null, env = process.env, timeoutMs = 15_000 } = {}) {
+  const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
+  const loaded = loadSyncConfig(env);
+  const cfg = loaded.config;
+  if (cfg.mode !== 'github' || !cfg.remoteUrl) {
+    return { ok: true, skipped: cfg.mode || 'unconfigured', status: getSyncStatus({ storeDir: sDir, env }) };
+  }
+  const syncLock = acquireFileLock(path.join(sDir, SYNC_LOCK_FILE));
+  if (!syncLock) return { ok: true, skipped: 'locked', status: getSyncStatus({ storeDir: sDir, env }) };
+
+  try {
+    ensureLocalRepo(sDir, cfg.remoteUrl, cfg.branch, env);
+    const token = env.SHARED_MEMORY_GIT_TOKEN || '';
+    const result = withGitAskPass(token, (gitEnv) => {
+      const fetch = runGit(['fetch', 'origin', cfg.branch], { cwd: sDir, env: gitEnv, timeoutMs });
+      if (!fetch.ok) {
+        // Remote branch may be empty on brand-new repo
+        if (/couldn't find remote ref/i.test(fetch.stderr)) {
+          return { ok: true, emptyRemote: true, forks: [] };
+        }
+        return { ok: false, error: (fetch.stderr || fetch.error || 'fetch failed').trim() };
+      }
+
+      const hasHead = runGit(['rev-parse', '--verify', 'HEAD'], { cwd: sDir, env: gitEnv });
+      if (!hasHead.ok) {
+        let co = runGit(['checkout', '-B', cfg.branch, `origin/${cfg.branch}`], { cwd: sDir, env: gitEnv });
+        if (!co.ok && /untracked working tree files would be overwritten/i.test(co.stderr)) {
+          co = runGit(['checkout', '-f', '-B', cfg.branch, `origin/${cfg.branch}`], { cwd: sDir, env: gitEnv });
+          if (co.ok) rebuildIndex(sDir);
+        }
+        return { ok: co.ok, error: co.ok ? '' : co.stderr.trim(), forks: [] };
+      }
+
+      const dirty = runGit(['status', '--porcelain'], { cwd: sDir, env: gitEnv });
+      let stashed = false;
+      if (dirty.stdout.trim()) {
+        const st = runGit(['stash', 'push', '-u', '-m', 'orchestra-sync-autostash'], { cwd: sDir, env: gitEnv });
+        stashed = st.ok && !/No local changes/i.test(st.stdout);
+      }
+
+      const rebase = runGit([...GIT_AUTHOR_ARGS, 'rebase', `origin/${cfg.branch}`], {
+        cwd: sDir,
+        env: gitEnv,
+        timeoutMs,
+      });
+      let forks = [];
+      let rebaseOk = rebase.ok;
+      let errMsg = '';
+      if (!rebaseOk) {
+        const resolved = resolveRebaseConflicts(sDir, cfg.deviceId, gitEnv);
+        rebaseOk = resolved.ok;
+        forks = resolved.forks;
+        errMsg = resolved.error || '';
+      }
+
+      if (stashed) {
+        const pop = runGit(['stash', 'pop'], { cwd: sDir, env: gitEnv });
+        if (!pop.ok && /conflict/i.test(pop.stdout + pop.stderr)) {
+          const wLock = acquireFileLock(path.join(sDir, WRITE_LOCK_FILE));
+          try {
+            const u = runGit(['diff', '--name-only', '--diff-filter=U'], { cwd: sDir, env: gitEnv });
+            for (const rel of u.stdout.split(/\r?\n/).map((x) => x.trim()).filter(Boolean)) {
+              if (rel === 'MEMORY.md') {
+                runGit(['checkout', '--ours', '--', 'MEMORY.md'], { cwd: sDir, env: gitEnv });
+                rebuildIndex(sDir);
+                runGit(['add', 'MEMORY.md'], { cwd: sDir, env: gitEnv });
+              } else if (rel === PROMOTED_HASHES_FILE) {
+                const a = runGit(['show', `:2:${rel}`], { cwd: sDir, env: gitEnv });
+                const b = runGit(['show', `:3:${rel}`], { cwd: sDir, env: gitEnv });
+                fs.writeFileSync(path.join(sDir, rel), mergeHashArrays(a.stdout, b.stdout), 'utf8');
+                runGit(['add', rel], { cwd: sDir, env: gitEnv });
+              } else if (/^(?:user|feedback|project|reference)\/.+\.md$/i.test(rel)) {
+                forks.push(resolveCuratedConflictFile(sDir, rel, cfg.deviceId, gitEnv));
+              }
+            }
+          } finally {
+            releaseFileLock(wLock);
+          }
+        }
+      }
+
+      return { ok: rebaseOk, forks, error: errMsg };
+    }, env);
+
+    const conflicts = listConflictFiles(sDir);
+    const nextStatus = !result.ok ? 'error' : conflicts.length > 0 ? 'conflict' : 'synced';
+    saveSyncConfig({
+      ...cfg,
+      lastSyncAt: new Date().toISOString(),
+      lastStatus: nextStatus,
+      lastError: result.ok ? '' : String(result.error || 'pull failed').slice(0, 240),
+      pendingCommits: countPendingCommits(sDir, cfg.branch, env),
+    }, env);
+
+    return {
+      ok: result.ok,
+      forks: result.forks || [],
+      conflicts,
+      ...(result.error ? { error: result.error } : {}),
+      status: getSyncStatus({ storeDir: sDir, env }),
+    };
+  } finally {
+    releaseFileLock(syncLock);
+  }
+}
+
+export function syncPush({ storeDir = null, env = process.env, message = '', timeoutMs = 25_000 } = {}) {
+  const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
+  const loaded = loadSyncConfig(env);
+  const cfg = loaded.config;
+  if (cfg.mode !== 'github' || !cfg.remoteUrl) {
+    return { ok: true, skipped: cfg.mode || 'unconfigured', status: getSyncStatus({ storeDir: sDir, env }) };
+  }
+  const syncLock = acquireFileLock(path.join(sDir, SYNC_LOCK_FILE));
+  if (!syncLock) return { ok: true, skipped: 'locked', status: getSyncStatus({ storeDir: sDir, env }) };
+
+  try {
+    ensureLocalRepo(sDir, cfg.remoteUrl, cfg.branch, env);
+    const wLock = acquireFileLock(path.join(sDir, WRITE_LOCK_FILE));
+    let secretCheck = { ok: true, files: [] };
+    let committed = false;
+    try {
+      runGit(['add', '-A'], { cwd: sDir, env });
+      const staged = runGit(['diff', '--cached', '--name-only'], { cwd: sDir, env });
+      const stagedFiles = staged.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      if (stagedFiles.length > 0) {
+        secretCheck = scanStoreForSecrets(sDir, stagedFiles);
+        if (!secretCheck.ok) {
+          runGit(['reset'], { cwd: sDir, env });
+        } else {
+          const msg = message || `sync(${cfg.deviceId || 'device'}): ${stagedFiles.length} file(s)`;
+          const c = runGit([...GIT_AUTHOR_ARGS, 'commit', '-m', msg], { cwd: sDir, env });
+          committed = c.ok;
+        }
+      }
+    } finally {
+      releaseFileLock(wLock);
+    }
+
+    if (!secretCheck.ok) {
+      saveSyncConfig({
+        ...cfg,
+        lastSyncAt: new Date().toISOString(),
+        lastStatus: 'blocked-secret',
+        lastError: `Secret pattern detected in: ${secretCheck.files.join(', ')}`,
+        pendingCommits: countPendingCommits(sDir, cfg.branch, env),
+      }, env);
+      return {
+        ok: false,
+        blocked: 'secret',
+        files: secretCheck.files,
+        status: getSyncStatus({ storeDir: sDir, env }),
+      };
+    }
+
+    const token = env.SHARED_MEMORY_GIT_TOKEN || '';
+    const hasHead = runGit(['rev-parse', '--verify', 'HEAD'], { cwd: sDir, env });
+    if (!hasHead.ok) {
+      return { ok: true, committed: false, pushed: false, status: getSyncStatus({ storeDir: sDir, env }) };
+    }
+
+    let pushRes = withGitAskPass(token, (gitEnv) => runGit(['push', '-u', 'origin', cfg.branch], {
+      cwd: sDir,
+      env: gitEnv,
+      timeoutMs,
+    }), env);
+
+    // Retry once with pull --rebase on non-fast-forward rejection
+    if (!pushRes.ok && /non-fast-forward|fetch first|rejected/i.test(pushRes.stderr)) {
+      releaseFileLock(syncLock);
+      const pulled = syncPull({ storeDir: sDir, env, timeoutMs });
+      if (!pulled.ok) return { ok: false, committed, pushed: false, error: pulled.error, status: pulled.status };
+      const relock = acquireFileLock(path.join(sDir, SYNC_LOCK_FILE));
+      try {
+        pushRes = withGitAskPass(token, (gitEnv) => runGit(['push', '-u', 'origin', cfg.branch], {
+          cwd: sDir,
+          env: gitEnv,
+          timeoutMs,
+        }), env);
+      } finally {
+        releaseFileLock(relock);
+      }
+      const conflicts = listConflictFiles(sDir);
+      saveSyncConfig({
+        ...cfg,
+        lastSyncAt: new Date().toISOString(),
+        lastStatus: !pushRes.ok ? 'error' : conflicts.length > 0 ? 'conflict' : 'synced',
+        lastError: pushRes.ok ? '' : (pushRes.stderr || pushRes.error || 'push failed').trim().slice(0, 240),
+        pendingCommits: countPendingCommits(sDir, cfg.branch, env),
+      }, env);
+      return {
+        ok: pushRes.ok,
+        committed,
+        pushed: pushRes.ok,
+        ...(pushRes.ok ? {} : { error: (pushRes.stderr || pushRes.error || 'push failed').trim() }),
+        status: getSyncStatus({ storeDir: sDir, env }),
+      };
+    }
+
+    const conflicts = listConflictFiles(sDir);
+    saveSyncConfig({
+      ...cfg,
+      lastSyncAt: new Date().toISOString(),
+      lastStatus: !pushRes.ok ? 'error' : conflicts.length > 0 ? 'conflict' : 'synced',
+      lastError: pushRes.ok ? '' : (pushRes.stderr || pushRes.error || 'push failed').trim().slice(0, 240),
+      pendingCommits: countPendingCommits(sDir, cfg.branch, env),
+    }, env);
+    return {
+      ok: pushRes.ok,
+      committed,
+      pushed: pushRes.ok,
+      ...(pushRes.ok ? {} : { error: (pushRes.stderr || pushRes.error || 'push failed').trim() }),
+      status: getSyncStatus({ storeDir: sDir, env }),
+    };
+  } finally {
+    releaseFileLock(syncLock);
+  }
+}
+
+export function syncNow({ storeDir = null, env = process.env, timeoutMs = 25_000 } = {}) {
+  const pullRes = syncPull({ storeDir, env, timeoutMs: Math.min(timeoutMs, 15_000) });
+  if (!pullRes.ok && pullRes.skipped !== 'locked') {
+    return pullRes;
+  }
+  const pushRes = syncPush({ storeDir, env, timeoutMs });
+  return {
+    ok: pushRes.ok,
+    pull: pullRes,
+    push: pushRes,
+    forks: pullRes.forks || [],
+    status: pushRes.status || getSyncStatus({ storeDir, env }),
+  };
+}
+
+export function setupSync({
+  storeDir = null,
+  env = process.env,
+  remoteUrl = '',
+  repoName = DEFAULT_SYNC_REPO,
+  createPrivate = false,
+  localOnly = false,
+  syncRole = 'primary',
+  branch = 'main',
+  allowPublic = false,
+  privacyChecker = null,
+} = {}) {
+  const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
+  const existing = loadSyncConfig(env).config;
+  const deviceId = existing.deviceId || generateDeviceId(env);
+  const safeRole = syncRole === 'replica' ? 'replica' : 'primary';
+
+  if (localOnly) {
+    saveSyncConfig({
+      ...existing,
+      mode: 'local-only',
+      repoName: repoName || DEFAULT_SYNC_REPO,
+      remoteUrl: '',
+      branch: branch || 'main',
+      deviceId,
+      syncRole: safeRole,
+      lastStatus: 'local-only',
+      lastError: '',
+      pendingCommits: 0,
+    }, env);
+    return { ok: true, mode: 'local-only', status: getSyncStatus({ storeDir: sDir, env }) };
+  }
+
+  let resolvedRemote = stripUrlCredentials(remoteUrl);
+  if (!resolvedRemote && createPrivate) {
+    if (!checkGhAvailable(env)) {
+      saveSyncConfig({
+        ...existing,
+        mode: 'local-only',
+        repoName: repoName || DEFAULT_SYNC_REPO,
+        remoteUrl: '',
+        branch: branch || 'main',
+        deviceId,
+        syncRole: safeRole,
+        lastStatus: 'local-only',
+        lastError: 'gh CLI unavailable or not authenticated',
+      }, env);
+      return {
+        ok: true,
+        mode: 'local-only',
+        fallbackReason: 'gh-unavailable',
+        status: getSyncStatus({ storeDir: sDir, env }),
+      };
+    }
+    const createRes = spawnSync('gh', ['repo', 'create', repoName || DEFAULT_SYNC_REPO, '--private'], {
+      env,
+      encoding: 'utf8',
+      timeout: 20_000,
+      windowsHide: true,
+    });
+    if (createRes.status !== 0 && !/already exists/i.test(createRes.stderr)) {
+      return { ok: false, error: (createRes.stderr || 'failed to create private repo').trim() };
+    }
+    const viewRes = spawnSync('gh', ['repo', 'view', repoName || DEFAULT_SYNC_REPO, '--json', 'url,isPrivate'], {
+      env,
+      encoding: 'utf8',
+      timeout: 10_000,
+      windowsHide: true,
+    });
+    if (viewRes.status === 0) {
+      try {
+        const info = JSON.parse(String(viewRes.stdout || '{}'));
+        if (info.isPrivate === false && !allowPublic) {
+          return { ok: false, error: 'refusing to bind public repository', reason: 'public-repo-rejected' };
+        }
+        if (info.url) resolvedRemote = `${info.url.replace(/\/+$/, '')}.git`;
+      } catch {
+        // fall through
+      }
+    }
+  }
+
+  if (!resolvedRemote) {
+    return { ok: false, error: 'remoteUrl is required (or pass createPrivate / localOnly)' };
+  }
+
+  const privacy = verifyPrivateRemote(resolvedRemote, {
+    env,
+    allowPublic,
+    checkRunner: privacyChecker,
+  });
+  if (!privacy.ok) {
+    return { ok: false, error: `remote rejected: ${privacy.reason}`, reason: privacy.reason };
+  }
+
+  ensureLocalRepo(sDir, resolvedRemote, branch || 'main', env);
+  saveSyncConfig({
+    ...existing,
+    mode: 'github',
+    repoName: repoName || DEFAULT_SYNC_REPO,
+    remoteUrl: resolvedRemote,
+    branch: branch || 'main',
+    deviceId,
+    syncRole: safeRole,
+    lastStatus: 'idle',
+    lastError: '',
+  }, env);
+
+  return { ok: true, mode: 'github', status: getSyncStatus({ storeDir: sDir, env }) };
+}
+
+export function bootstrapCloudMemory({
+  storeDir = null,
+  env = process.env,
+  remoteUrl = env.SHARED_MEMORY_REMOTE || '',
+  token = env.SHARED_MEMORY_GIT_TOKEN || '',
+  branch = 'main',
+  syncRole = 'replica',
+  allowPublic = false,
+  privacyChecker = null,
+} = {}) {
+  const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
+  const cleanRemote = stripUrlCredentials(remoteUrl);
+  if (!cleanRemote) {
+    return { ok: false, error: 'SHARED_MEMORY_REMOTE (or --remote) is required' };
+  }
+  const privacy = verifyPrivateRemote(cleanRemote, { env, allowPublic, checkRunner: privacyChecker });
+  if (!privacy.ok && privacy.reason === 'public-repo-rejected') {
+    return { ok: false, error: 'refusing to bootstrap from a public repository', reason: privacy.reason };
+  }
+
+  const deviceId = loadSyncConfig(env).config.deviceId || generateDeviceId(env);
+  if (fs.existsSync(path.join(sDir, '.git'))) {
+    saveSyncConfig({
+      mode: 'github',
+      repoName: path.basename(cleanRemote, '.git') || DEFAULT_SYNC_REPO,
+      remoteUrl: cleanRemote,
+      branch,
+      deviceId,
+      syncRole: syncRole === 'primary' ? 'primary' : 'replica',
+      lastStatus: 'idle',
+      lastError: '',
+    }, env);
+    return syncPull({ storeDir: sDir, env });
+  }
+
+  const hasExistingFiles = fs.existsSync(sDir) && fs.readdirSync(sDir).some((n) => n !== '.git');
+  if (hasExistingFiles) {
+    ensureLocalRepo(sDir, cleanRemote, branch, env);
+    saveSyncConfig({
+      mode: 'github',
+      repoName: path.basename(cleanRemote, '.git') || DEFAULT_SYNC_REPO,
+      remoteUrl: cleanRemote,
+      branch,
+      deviceId,
+      syncRole: syncRole === 'primary' ? 'primary' : 'replica',
+      lastStatus: 'idle',
+      lastError: '',
+    }, env);
+    const pulled = syncPull({ storeDir: sDir, env });
+    return {
+      ...pulled,
+      mode: 'github',
+      adoptedExisting: true,
+      status: pulled.status || getSyncStatus({ storeDir: sDir, env }),
+    };
+  }
+
+  fs.mkdirSync(path.dirname(sDir), { recursive: true });
+  const cloneRes = withGitAskPass(token, (gitEnv) => spawnSync(
+    'git',
+    ['clone', '--depth', '50', '--branch', branch, cleanRemote, sDir],
+    { env: gitEnv, encoding: 'utf8', timeout: 30_000, windowsHide: true },
+  ), env);
+
+  if (cloneRes.status !== 0) {
+    const errText = (cloneRes.stderr || 'git clone failed').trim();
+    if (/remote branch .* not found|empty repository|couldn't find remote ref|does not appear to be a git repository/i.test(errText) && /not found|empty|couldn't find/i.test(errText)) {
+      ensureLocalRepo(sDir, cleanRemote, branch, env);
+      saveSyncConfig({
+        mode: 'github',
+        repoName: path.basename(cleanRemote, '.git') || DEFAULT_SYNC_REPO,
+        remoteUrl: cleanRemote,
+        branch,
+        deviceId,
+        syncRole: syncRole === 'primary' ? 'primary' : 'replica',
+        lastSyncAt: new Date().toISOString(),
+        lastStatus: 'idle',
+        lastError: '',
+        pendingCommits: 0,
+      }, env);
+      return { ok: true, mode: 'github', emptyRemote: true, status: getSyncStatus({ storeDir: sDir, env }) };
+    }
+    return { ok: false, error: errText };
+  }
+  initMemoryStore(sDir);
+  ensureGitIgnore(sDir);
+  saveSyncConfig({
+    mode: 'github',
+    repoName: path.basename(cleanRemote, '.git') || DEFAULT_SYNC_REPO,
+    remoteUrl: cleanRemote,
+    branch,
+    deviceId,
+    syncRole: syncRole === 'primary' ? 'primary' : 'replica',
+    lastSyncAt: new Date().toISOString(),
+    lastStatus: 'synced',
+    lastError: '',
+    pendingCommits: 0,
+  }, env);
+  return { ok: true, mode: 'github', cloned: true, status: getSyncStatus({ storeDir: sDir, env }) };
+}
+
+export function triggerBackgroundSync(action = 'sync', { env = process.env, debounceSec = 0 } = {}) {
+  if (env.ORCHESTRA_KIT_NO_MEMORY_SYNC === '1' || env.CI === 'true') return false;
+  const { config } = loadSyncConfig(env);
+  if (config.mode !== 'github' || !config.remoteUrl) return false;
+  const safeAction = ['pull', 'push', 'sync'].includes(action) ? action : 'sync';
+  if (safeAction === 'push' && debounceSec > 0) {
+    const marker = path.join(resolveStateDir(env), 'telemetry', DEBOUNCE_MARKER_FILE);
+    try {
+      const st = fs.statSync(marker);
+      if (Date.now() - st.mtimeMs < debounceSec * 1000) return false;
+    } catch {
+      // no recent push marker
+    }
+    try {
+      fs.mkdirSync(path.dirname(marker), { recursive: true });
+      fs.writeFileSync(marker, String(Date.now()), 'utf8');
+    } catch {
+      // ignore marker write failure
+    }
+  }
+  try {
+    const selfFile = fileURLToPath(import.meta.url);
+    const child = spawn(process.execPath, [selfFile, safeAction], {
+      env,
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    child.unref?.();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function parseSyncArgs(argv) {
+  const [cmd = 'status', ...rest] = argv;
+  const opts = {
+    cmd,
+    dir: null,
+    remote: '',
+    repo: DEFAULT_SYNC_REPO,
+    createPrivate: false,
+    localOnly: false,
+    role: 'primary',
+    branch: 'main',
+    allowPublic: false,
+    json: false,
+  };
+  for (let i = 0; i < rest.length; i += 1) {
+    const a = rest[i];
+    if (a === '--dir') opts.dir = rest[++i] ?? null;
+    else if (a === '--remote') opts.remote = rest[++i] ?? '';
+    else if (a === '--repo') opts.repo = rest[++i] ?? DEFAULT_SYNC_REPO;
+    else if (a === '--create-private') opts.createPrivate = true;
+    else if (a === '--local-only') opts.localOnly = true;
+    else if (a === '--role') opts.role = rest[++i] ?? 'primary';
+    else if (a === '--branch') opts.branch = rest[++i] ?? 'main';
+    else if (a === '--allow-public') opts.allowPublic = true;
+    else if (a === '--json') opts.json = true;
+  }
+  return opts;
+}
+
+export function runSyncCli(argv = process.argv.slice(2), env = process.env) {
+  const opts = parseSyncArgs(argv);
+  let res;
+  switch (opts.cmd) {
+    case 'status':
+      res = { ok: true, ...getSyncStatus({ storeDir: opts.dir, env }) };
+      break;
+    case 'setup':
+      res = setupSync({
+        storeDir: opts.dir,
+        env,
+        remoteUrl: opts.remote,
+        repoName: opts.repo,
+        createPrivate: opts.createPrivate,
+        localOnly: opts.localOnly,
+        syncRole: opts.role,
+        branch: opts.branch,
+        allowPublic: opts.allowPublic,
+      });
+      break;
+    case 'bootstrap':
+      res = bootstrapCloudMemory({
+        storeDir: opts.dir,
+        env,
+        remoteUrl: opts.remote || env.SHARED_MEMORY_REMOTE || '',
+        token: env.SHARED_MEMORY_GIT_TOKEN || '',
+        branch: opts.branch,
+        syncRole: opts.role || 'replica',
+        allowPublic: opts.allowPublic,
+      });
+      break;
+    case 'pull':
+      res = syncPull({ storeDir: opts.dir, env });
+      break;
+    case 'push':
+      res = syncPush({ storeDir: opts.dir, env });
+      break;
+    case 'sync':
+      res = syncNow({ storeDir: opts.dir, env });
+      break;
+    default:
+      res = { ok: false, error: `unknown sync command: ${opts.cmd}` };
+  }
+  if (opts.json || process.argv.includes('--json')) {
+    process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+  } else {
+    process.stdout.write(`${JSON.stringify(res)}\n`);
+  }
+  return res.ok ? 0 : 1;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
+  process.exitCode = runSyncCli(process.argv.slice(2), process.env);
+}

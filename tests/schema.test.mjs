@@ -62,4 +62,36 @@ describe('normalizeEvent', () => {
     const ev = normalizeEvent({ kind: 'note', text: `token=${'z'.repeat(30)} remains` });
     assert.ok(!ev.text.includes('zzzz'));
   });
+
+  test('normalizes extended board.snapshot fields and redacts secrets inside subtasks and notes', () => {
+    const secret = `sk-${'s'.repeat(24)}`;
+    const ev = normalizeEvent({
+      kind: 'board.snapshot',
+      goal: 'Disk audit',
+      tasks: [{
+        id: 'T1',
+        title: 'T1 Scan',
+        status: 'doing',
+        role: 'worker',
+        tier: 'standard',
+        owner: 'software',
+        deps: ['T0', '../bad'],
+        notes: [`found ${secret}`],
+        doneWhen: 'report ready',
+        subtasks: [
+          { id: 'S1', title: 'Read dir', status: 'done' },
+          { id: 'S2', title: `Check ${secret}`, status: 'UNKNOWN' },
+          { id: 'S3', title: '', status: 'todo' },
+        ],
+      }],
+    });
+    assert.equal(ev.tasks.length, 1);
+    assert.deepEqual(ev.tasks[0].deps, ['T0']);
+    assert.ok(!ev.tasks[0].notes[0].includes('ssss'));
+    assert.equal(ev.tasks[0].doneWhen, 'report ready');
+    assert.equal(ev.tasks[0].subtasks.length, 2);
+    assert.equal(ev.tasks[0].subtasks[0].status, 'done');
+    assert.equal(ev.tasks[0].subtasks[1].status, 'todo');
+    assert.ok(!ev.tasks[0].subtasks[1].title.includes('ssss'));
+  });
 });

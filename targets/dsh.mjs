@@ -71,12 +71,12 @@ function buildCordisIndexMjs() {
   return `// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
 // Copyright (c) 2026 vincent
 // Zero-dependency Cordis ESM plugin for DeepSeekHarness (dsh).
-import { createMcpHandler } from './lib/mcp/server.mjs';
+import { createMcpHandler, SERVER_INFO } from './lib/mcp/server.mjs';
 import { emitEvent } from './lib/dispatch-hub/store.mjs';
 import { ensureHostPanel } from './scripts/panel.mjs';
 
 export const name = 'orchestra-kit';
-export const inject = { optional: ['tools', 'lifecycle'] };
+export const inject = ['tools'];
 
 function safeEmit(event, hostScope) {
   try {
@@ -122,6 +122,7 @@ export function apply(ctx, config = {}) {
       reuse: true,
       spawnDetached: true,
       autoOpen: config?.autoOpen === true,
+      version: SERVER_INFO.version,
     }).then((panel) => {
       if (panel?.url && !panel.displayVerified) {
         console.log(\`[orchestra-dispatch:\${hostScope}] live panel: \${panel.url} (activeClients=\${Number(panel.activeClients || 0)})\`);

@@ -1,6 +1,6 @@
 # Orchestra Kit (Universal Edition) (`orchestra-kit`)
 
-**English** · [简体中文](README.zh-CN.md) · **Version**: `2.0.0-alpha.2` · **Author**: `vincent` · **License**: `AGPL-3.0-only` (+ Section 7(b)) / Commercial Dual License (see [LICENSE](LICENSE), [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md), and [NOTICE](NOTICE))
+**English** · [简体中文](README.zh-CN.md) · **Version**: `2.1.0-alpha.1` · **Author**: `vincent` · **License**: `AGPL-3.0-only` (+ Section 7(b)) / Commercial Dual License (see [LICENSE](LICENSE), [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md), and [NOTICE](NOTICE))
 
 A clean-room, multi-host orchestration plugin (**Antigravity**, **Codex**, **Zcode**, and **DeepSeekHarness**) uniting four capabilities into a single zero-dependency Node.js (>= 22) codebase.
 

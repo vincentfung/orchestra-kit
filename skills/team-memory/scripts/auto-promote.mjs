@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // auto-promote.mjs - Tri-Gate automatic memory consolidation & promotion engine
 // from ~/.agents/memory/inbox/ into curated memory (user, feedback, project, reference).
 // Always respects MEMORY.md budget, secret guards, cross-process locking, and backups.
@@ -26,6 +28,13 @@ import {
 import { listCurated, listInbox } from '../../../lib/dispatch-hub/memory-reader.mjs';
 import { defaultSummaryRunner, detectSummaryProvider } from '../../../lib/dispatch-hub/memory-summary.mjs';
 import { safeText, sanitizeId } from '../../../lib/dispatch-hub/schema.mjs';
+import {
+  hashMemoryContent,
+  loadPromotedHashes,
+  loadSyncConfig,
+  recordPromotedHash,
+  triggerBackgroundSync,
+} from './memory-sync.mjs';
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const CURSOR_FILE = 'inbox-cursor.json';
@@ -378,16 +387,27 @@ export async function runAutoPromote({
     return { ok: true, skipped: 'stop-trigger-disabled' };
   }
 
+  const syncCfg = loadSyncConfig(env).config;
+  if (syncCfg.mode === 'github' && syncCfg.syncRole === 'replica' && !force) {
+    return { ok: true, skipped: 'replica-role' };
+  }
+
   const lock = acquireLock(sDir, { now });
   if (!lock) return { ok: true, skipped: 'locked' };
 
   try {
     const cursor = loadCursor(stDir);
+    const promotedHashes = loadPromotedHashes(sDir);
     const curMs = now();
     const shortSid = sessionId ? sessionId.slice(0, 8).toLowerCase() : '';
 
     const inboxSummary = listInbox(sDir, { limit: 200 });
-    const unprocessedAll = inboxSummary.items.filter((it) => !cursor.processedIds[it.id]);
+    const unprocessedAll = inboxSummary.items.filter((it) => {
+      if (cursor.processedIds[it.id]) return false;
+      const h = hashMemoryContent(`${it.title}\n${it.preview}`);
+      if (promotedHashes.has(h)) return false;
+      return true;
+    });
     const targetEntries = trigger === 'stop' && shortSid
       ? unprocessedAll.filter((it) => String(it.conv || '').toLowerCase() === shortSid)
       : unprocessedAll;
@@ -522,6 +542,12 @@ export async function runAutoPromote({
     cursor.lastRunAtMs = curMs;
     if (shortSid) cursor.perSessionLastRunMs[shortSid] = curMs;
 
+    if (!dryRun && promoted.length > 0) {
+      for (const e of targetEntries) {
+        recordPromotedHash(sDir, hashMemoryContent(`${e.title}\n${e.preview}`));
+      }
+    }
+
     const archived = !sessionId && (trigger === 'schedule' || force)
       ? archiveStaleInboxFiles(sDir, cursor, { archiveAfterHours: ap.archiveAfterHours, dryRun, now })
       : [];
@@ -529,6 +555,9 @@ export async function runAutoPromote({
     if (!dryRun) {
       saveQueue(stDir, queue);
       saveCursor(stDir, cursor);
+      if (promoted.length > 0 || archived.length > 0) {
+        triggerBackgroundSync('push', { env, debounceSec: syncCfg.debounceSec ?? 30 });
+      }
     }
 
     return {

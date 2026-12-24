@@ -1,13 +1,16 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // team-memory.mjs - universal cross-agent & cross-team pure-Markdown shared memory
 // compatible with ~/.agents/memory ($SHARED_MEMORY_DIR).
 //
 // Dependency-free (node: builtins only). Run with --help for details.
 
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // Hard minimum shared by every script in these skills. Recommended: 24.
 export const MIN_NODE_MAJOR = 22;
@@ -477,15 +480,30 @@ export function saveMemory(storeDir, {
   };
 }
 
-export function proposeMemory(storeDir, { agent = 'antigravity', role = null, task = null, note } = {}) {
+export function proposeMemory(storeDir, { agent = 'antigravity', role = null, task = null, note, deviceId = null, sessionId = null, env = process.env } = {}) {
   if (!note || !String(note).trim()) throw new UsageError('--note is required');
   initMemoryStore(storeDir);
   const now = new Date();
   const day = now.toISOString().slice(0, 10);
   const safeAgent = String(agent || 'agent').toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+  let resolvedDevice = deviceId ? String(deviceId).toLowerCase().replace(/[^a-z0-9-]/g, '') : '';
+  if (!resolvedDevice && env) {
+    try {
+      const cfg = JSON.parse(fs.readFileSync(path.join(resolveStateDir(env), 'memory-sync.json'), 'utf8'));
+      if (cfg?.deviceId && /^[a-z0-9][a-z0-9-]{2,23}$/.test(String(cfg.deviceId))) {
+        resolvedDevice = String(cfg.deviceId);
+      }
+    } catch {
+      // unconfigured: keep legacy filename
+    }
+  }
+  const cleanSession = sessionId && !['default', 'none'].includes(String(sessionId).toLowerCase())
+    ? String(sessionId).trim().replace(/[^A-Za-z0-9._-]/g, '').slice(0, 80)
+    : '';
   const inboxDayDir = path.join(storeDir, 'inbox', day);
   fs.mkdirSync(inboxDayDir, { recursive: true });
-  const target = path.join(inboxDayDir, `${safeAgent}-notes.md`);
+  const fileName = resolvedDevice ? `${safeAgent}-${resolvedDevice}-notes.md` : `${safeAgent}-notes.md`;
+  const target = path.join(inboxDayDir, fileName);
   const cleanLines = redactSecrets(String(note).trim())
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -494,9 +512,18 @@ export function proposeMemory(storeDir, { agent = 'antigravity', role = null, ta
   const metaParts = [`time=${now.toISOString()}`, `agent=${safeAgent}`];
   if (role) metaParts.push(`role=${String(role).trim()}`);
   if (task) metaParts.push(`task=${String(task).trim()}`);
+  if (resolvedDevice) metaParts.push(`device=${resolvedDevice}`);
+  if (cleanSession) metaParts.push(`session=${cleanSession}`);
   const block = [`## ${metaParts.join(' | ')}`, ...cleanLines, ''].join('\n');
   fs.appendFileSync(target, `${fs.existsSync(target) ? '\n' : ''}${block}`, 'utf8');
-  return { ok: true, file: target, day, agent: safeAgent };
+  return {
+    ok: true,
+    file: target,
+    day,
+    agent: safeAgent,
+    ...(resolvedDevice ? { deviceId: resolvedDevice } : {}),
+    ...(cleanSession ? { session: cleanSession } : {}),
+  };
 }
 
 export function listInboxForConsolidation(storeDir) {
@@ -590,6 +617,11 @@ export function parseArgs(argv) {
 }
 
 export function main(argv = process.argv.slice(2), env = process.env) {
+  if (argv[0] === 'sync') {
+    const syncScript = path.join(path.dirname(fileURLToPath(import.meta.url)), 'memory-sync.mjs');
+    const res = spawnSync(process.execPath, [syncScript, ...argv.slice(1)], { env, stdio: 'inherit' });
+    return res.status ?? 1;
+  }
   let opts;
   try {
     opts = parseArgs(argv);
@@ -709,6 +741,18 @@ export function main(argv = process.argv.slice(2), env = process.env) {
         scope: opts.scope,
         append: opts.append,
       });
+      if (env.ORCHESTRA_KIT_NO_MEMORY_SYNC !== '1' && env.CI !== 'true') {
+        try {
+          const cfg = JSON.parse(fs.readFileSync(path.join(resolveStateDir(env), 'memory-sync.json'), 'utf8'));
+          if (cfg?.mode === 'github' && cfg?.remoteUrl) {
+            const syncScript = path.join(path.dirname(fileURLToPath(import.meta.url)), 'memory-sync.mjs');
+            const child = spawn(process.execPath, [syncScript, 'push'], { env, detached: true, stdio: 'ignore', windowsHide: true });
+            child.unref?.();
+          }
+        } catch {
+          // sync is optional and fail-open
+        }
+      }
       process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
       return 0;
     }
@@ -718,6 +762,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
         role: opts.role,
         task: opts.task,
         note: opts.note,
+        env,
       });
       process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
       return 0;
