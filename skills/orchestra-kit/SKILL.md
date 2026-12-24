@@ -1,10 +1,10 @@
 ---
 name: orchestra-kit
 description: Run multi-step work as a small team of bots. Use when a task has several deliverables, touches many files, needs an independent review, or should be split across subagents and external CLI agents. Covers roles, task cards, delegation briefs, verification by command, escalation to the user, and the live Orchestra Dispatch panel.
-license: MIT with Commons Clause v1.0 (see LICENSE)
+license: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial (see LICENSE and COMMERCIAL-LICENSE.md)
 compatibility: Written for Antigravity; the method is host-neutral. Helper scripts need Node.js 22 or newer.
 metadata:
-  version: "1.3.0"
+  version: "2.0.0-alpha.2"
 ---
 
 # Orchestra Kit
@@ -42,9 +42,11 @@ Do small jobs yourself. Reach for a team only when the work has two or more inde
 - **Cap rework.** Allow one focused rework round per card. A second failure means you take over or escalate.
 - **Stop for the user once.** Collect ambiguities during the run and ask them in one batch at the end, unless a step is irreversible.
 
-## Making the work visible
+## Making the work visible (Mandatory)
 
-Keep the plan current with the host's native task list (in Antigravity, `update_steps` and `update_focus`) and with the board. The `dispatch-monitor` sidecar turns both, plus tool calls and bots, into a live overview. Offer it once per session as a link: `[Orchestra Dispatch](sidecar://orchestra-kit/dispatch-monitor/)`.
+**Mandatory panel rule:** Whenever Orchestra Kit is enabled and used on a task, ALWAYS open and surface the live dispatch panel immediately at task start (Step 1) so the user can track live progress, bots, tool calls, and shared memory:
+- In Antigravity: surface `[Orchestra Dispatch](sidecar://orchestra-kit/dispatch-monitor/)` in your opening reply and keep `update_steps`, `update_focus`, and `scripts/board.mjs` synced throughout the run.
+- In Codex, Zcode, and DeepSeekHarness: at the start of every task, call `orchestra_panel_url` (`ensureRunning: true`) to warm/reuse the host-isolated panel. If `displayVerified` is `false` (`activeClients === 0`), open or focus the returned `url` in the host's built-in browser and confirm `displayVerified: true` via `orchestra_panel_url` (`ensureRunning: false`). Pass `openExternal: true` (or run `node ./scripts/panel.mjs --host <host> --open`) only if the host has no built-in browser.
 
 ## Related skills
 
@@ -52,3 +54,7 @@ Keep the plan current with the host's native task list (in Antigravity, `update_
 - `team-memory`: read and propose shared memory.
 - `external-delegation`: send bulk, well-specified work to another vendor's CLI agent.
 - `team-handover`: leave the project in a state anyone can resume.
+
+## Multi-host bug reports & maintenance
+
+Follow the Hub-and-Spoke SOP in `CONTRIBUTING.md` at the repository root: diagnose and fix host-specific adapters in a branch/worktree of the source repo only — never hot-edit installed plugin caches, and report shared-core bugs with redacted samples and a failing test case.

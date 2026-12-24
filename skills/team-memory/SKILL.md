@@ -1,10 +1,10 @@
 ---
 name: team-memory
 description: Universal cross-agent and cross-team shared Markdown memory manager (~/.agents/memory). Recall user preferences and prior decisions before tasks, slice relevant memory context into subagent briefs, collect bot memory proposals safely in inbox/, save curated records without secrets, consolidate inbox logs, and tune SessionStart/Stop memory hooks.
-license: MIT with Commons Clause v1.0 (see LICENSE)
+license: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial (see LICENSE and COMMERCIAL-LICENSE.md)
 compatibility: Built for Antigravity, Claude Code, and Codex; interoperable with WorkBuddy, Cursor, and Grok Bot via ~/.agents/memory. Helper scripts require Node.js 22+ (24 or newer recommended).
 metadata:
-  version: "1.3.0"
+  version: "2.0.0-alpha.2"
 ---
 
 # Team Memory (Universal Cross-Agent & Cross-Team Shared Memory)

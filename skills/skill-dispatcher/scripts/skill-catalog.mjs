@@ -197,7 +197,7 @@ export function discoverSkillRoots({ root = process.cwd(), env = process.env, ex
   };
 
   // 1. Workspace project-level skills (highest priority)
-  for (const sub of ['.agents/skills', '.agent/skills', '.claude/skills', '.codex/skills']) {
+  for (const sub of ['.agents/skills', '.agent/skills', '.claude/skills', '.codex/skills', '.zcode/skills', '.dsh/skills']) {
     addRoot(path.join(projectRoot, sub), 'workspace', 'active', 1);
   }
 
@@ -229,17 +229,29 @@ export function discoverSkillRoots({ root = process.cwd(), env = process.env, ex
   addRoot(path.join(home, '.agents', 'skills'), 'agents-shared', 'active', 4);
 
   // 5. Antigravity builtin + companion coding agent skill directories on this host
-  const inAgy = Boolean(env.ANTIGRAVITY_AGENT || env.ANTIGRAVITY_CONVERSATION_ID || env.ANTIGRAVITY_LS_ADDRESS);
+  const hostScope = String(env.ORCHESTRA_KIT_HOST_SCOPE || '').toLowerCase();
+  const inAgy = Boolean(env.ANTIGRAVITY_AGENT || env.ANTIGRAVITY_CONVERSATION_ID || env.ANTIGRAVITY_LS_ADDRESS || hostScope === 'antigravity');
+  const inCodex = Boolean(env.CODEX_HOME || env.CODEX_THREAD_ID || env.CODEX_SANDBOX || hostScope === 'codex');
+  const inZcode = Boolean(env.ZCODE_HOME || env.ZCODE_PROJECT_DIR || env.ZCODE_SESSION_ID || hostScope === 'zcode');
+  const inDsh = Boolean(env.DSH_HOME || env.DSH_PROFILE || env.DSH_SESSION_ID || hostScope === 'dsh');
+  const inClaude = Boolean(env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT || hostScope === 'claude');
+
   addRoot(path.join(home, '.gemini', 'antigravity', 'builtin', 'skills'), 'agy-builtin', inAgy ? 'active' : 'host-available', 5);
-  for (const [sub, tier] of [
-    ['.claude/skills', 'claude-user'],
-    ['.codex/skills', 'codex-user'],
-    ['.workbuddy/skills', 'workbuddy-user'],
-    ['.cursor/skills', 'cursor-user'],
-    ['.grok/skills', 'grok-user'],
-    ['.opencode/skills', 'opencode-user'],
+  if (env.CODEX_HOME) addRoot(path.join(env.CODEX_HOME, 'skills'), 'codex-user', 'active', 5);
+  if (env.ZCODE_HOME) addRoot(path.join(env.ZCODE_HOME, 'skills'), 'zcode-user', 'active', 5);
+  if (env.DSH_HOME) addRoot(path.join(env.DSH_HOME, 'skills'), 'dsh-user', 'active', 5);
+
+  for (const [sub, tier, active] of [
+    ['.claude/skills', 'claude-user', inClaude],
+    ['.codex/skills', 'codex-user', inCodex],
+    ['.zcode/skills', 'zcode-user', inZcode],
+    ['.dsh/skills', 'dsh-user', inDsh],
+    ['.workbuddy/skills', 'workbuddy-user', false],
+    ['.cursor/skills', 'cursor-user', false],
+    ['.grok/skills', 'grok-user', false],
+    ['.opencode/skills', 'opencode-user', false],
   ]) {
-    addRoot(path.join(home, sub), tier, 'host-available', 5);
+    addRoot(path.join(home, sub), tier, active ? 'active' : 'host-available', 5);
   }
 
   // 6. Opt-in extra roots (CLI --extra-root, env SKILL_CATALOG_EXTRA_DIRS / SKILLS_HUB_DIR, config)
@@ -658,7 +670,7 @@ export function parseArgs(argv) {
   if (!commands.includes(command)) throw new UsageError(`unknown command: ${command}`);
   const opts = { command, root: process.cwd(), extraRoots: [], json: false, refresh: false, top: 3, maxAgeHours: DEFAULT_MAX_AGE_HOURS };
   const valued = {
-    '--root': 'root', '--query': 'query', '--subtasks': 'subtasks', '--top': 'top',
+    '--root': 'root', '--query': 'query', '--task': 'query', '--subtasks': 'subtasks', '--top': 'top',
     '--max-age-hours': 'maxAgeHours', '--category': 'category', '--availability': 'availability',
     '--from': 'from', '--out': 'out', '--add': 'add', '--remove': 'remove',
   };

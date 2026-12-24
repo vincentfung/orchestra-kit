@@ -378,51 +378,51 @@ export async function runAutoPromote({
     return { ok: true, skipped: 'stop-trigger-disabled' };
   }
 
-  const cursor = loadCursor(stDir);
-  const curMs = now();
-  const shortSid = sessionId ? sessionId.slice(0, 8).toLowerCase() : '';
-
-  const inboxSummary = listInbox(sDir, { limit: 200 });
-  const unprocessedAll = inboxSummary.items.filter((it) => !cursor.processedIds[it.id]);
-  const targetEntries = trigger === 'stop' && shortSid
-    ? unprocessedAll.filter((it) => String(it.conv || '').toLowerCase() === shortSid)
-    : unprocessedAll;
-
-  if (!force) {
-    if (trigger === 'stop') {
-      const lastSess = Number(cursor.perSessionLastRunMs[shortSid || 'default']) || 0;
-      if (ap.cooldownMinutes > 0 && curMs - lastSess < ap.cooldownMinutes * 60_000) {
-        return { ok: true, skipped: 'cooldown' };
-      }
-      if (targetEntries.length < ap.minNewEntries) {
-        return { ok: true, skipped: 'below-min-entries', count: targetEntries.length };
-      }
-    } else if (trigger === 'schedule') {
-      const inboxStats = listInboxForConsolidation(sDir);
-      const totalBytes = inboxStats.files.reduce((acc, f) => acc + f.bytes, 0);
-      const dueByTime = curMs - cursor.lastRunAtMs >= ap.scheduleHours * 3600_000;
-      const dueByWatermark = inboxStats.count >= ap.watermarkFiles || totalBytes >= ap.watermarkBytes;
-      if (!dueByTime && !dueByWatermark) {
-        return { ok: true, skipped: 'not-due' };
-      }
-      if (!targetEntries.length) {
-        // Still allow stale archival check below if old inbox files remain
-        const archived = archiveStaleInboxFiles(sDir, cursor, { archiveAfterHours: ap.archiveAfterHours, dryRun, now });
-        cursor.lastRunAtMs = curMs;
-        if (!dryRun) saveCursor(stDir, cursor);
-        return { ok: true, trigger, mode: ap.mode, promoted: [], queued: [], discarded: 0, archived };
-      }
-    }
-  }
-
-  if (!targetEntries.length) {
-    return { ok: true, skipped: 'nothing-new' };
-  }
-
   const lock = acquireLock(sDir, { now });
   if (!lock) return { ok: true, skipped: 'locked' };
 
   try {
+    const cursor = loadCursor(stDir);
+    const curMs = now();
+    const shortSid = sessionId ? sessionId.slice(0, 8).toLowerCase() : '';
+
+    const inboxSummary = listInbox(sDir, { limit: 200 });
+    const unprocessedAll = inboxSummary.items.filter((it) => !cursor.processedIds[it.id]);
+    const targetEntries = trigger === 'stop' && shortSid
+      ? unprocessedAll.filter((it) => String(it.conv || '').toLowerCase() === shortSid)
+      : unprocessedAll;
+
+    if (!force) {
+      if (trigger === 'stop') {
+        const lastSess = Number(cursor.perSessionLastRunMs[shortSid || 'default']) || 0;
+        if (ap.cooldownMinutes > 0 && curMs - lastSess < ap.cooldownMinutes * 60_000) {
+          return { ok: true, skipped: 'cooldown' };
+        }
+        if (targetEntries.length < ap.minNewEntries) {
+          return { ok: true, skipped: 'below-min-entries', count: targetEntries.length };
+        }
+      } else if (trigger === 'schedule') {
+        const inboxStats = listInboxForConsolidation(sDir);
+        const totalBytes = inboxStats.files.reduce((acc, f) => acc + f.bytes, 0);
+        const dueByTime = curMs - cursor.lastRunAtMs >= ap.scheduleHours * 3600_000;
+        const dueByWatermark = inboxStats.count >= ap.watermarkFiles || totalBytes >= ap.watermarkBytes;
+        if (!dueByTime && !dueByWatermark) {
+          return { ok: true, skipped: 'not-due' };
+        }
+        if (!targetEntries.length) {
+          // Still allow stale archival check below if old inbox files remain
+          const archived = archiveStaleInboxFiles(sDir, cursor, { archiveAfterHours: ap.archiveAfterHours, dryRun, now });
+          cursor.lastRunAtMs = curMs;
+          if (!dryRun) saveCursor(stDir, cursor);
+          return { ok: true, trigger, mode: ap.mode, promoted: [], queued: [], discarded: 0, archived };
+        }
+      }
+    }
+
+    if (!targetEntries.length) {
+      return { ok: true, skipped: 'nothing-new' };
+    }
+
     initMemoryStore(sDir);
     const curated = listCurated(sDir).items;
     const prov = runner

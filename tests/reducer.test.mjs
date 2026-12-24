@@ -125,5 +125,33 @@ describe('reducer', () => {
     assert.equal(doneSnap.botSummary.done, 1);
     assert.equal(doneSnap.botSummary.running, 0);
     assert.equal(doneSnap.botSummary.totalTokens, 39000);
+    assert.equal(doneSnap.tools.total, 1);
+    assert.equal(doneSnap.tools.recent[0].bot, 'Skill Router Bot');
+  });
+
+  test('links board snapshots to progress, bots, and child tool attribution', () => {
+    assert.equal(estimateContextWindow('gpt-6.3-astra'), 258_400);
+    const snap = fold([
+      {
+        kind: 'board.snapshot',
+        goal: 'Ship V6',
+        tasks: [
+          { id: 'T1', title: 'Dose audit', status: 'done', role: 'reviewer', tier: 'strong', owner: 'Carver' },
+          { id: 'T2', title: 'QC tests', status: 'doing', role: 'worker', tier: 'standard', owner: 'Lovelace' },
+          { id: 'T3', title: 'Docs', status: 'todo', role: 'worker', tier: 'lite', owner: '' },
+        ],
+      },
+    ]);
+    assert.equal(snap.progress.total, 3);
+    assert.equal(snap.progress.done, 1);
+    assert.equal(snap.progress.running, 1);
+    assert.equal(snap.progress.percent, 33);
+    assert.match(snap.progress.focus, /T2 QC tests/);
+    assert.equal(snap.bots.length, 2);
+    assert.equal(snap.bots[0].role, 'Lovelace');
+    assert.equal(snap.bots[0].status, 'running');
+    assert.equal(snap.bots[0].boardTaskId, 'T2');
+    assert.equal(snap.bots[1].role, 'Carver');
+    assert.equal(snap.bots[1].status, 'done');
   });
 });

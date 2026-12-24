@@ -161,7 +161,7 @@ describe('dispatch hub HTTP and SSE server', () => {
       // /healthz is open on loopback
       const hz = await fetch(`${panel.origin}/healthz`);
       assert.equal(hz.status, 200);
-      assert.deepEqual(await hz.json(), { ok: true, version: '1.0.0' });
+      assert.deepEqual(await hz.json(), { ok: true, version: '1.0.0', activeClients: 0, lastClientAt: 0 });
 
       // / serves CSP-protected panel HTML
       const htmlRes = await fetch(`${panel.origin}/`);
@@ -246,7 +246,7 @@ describe('dispatch hub HTTP and SSE server', () => {
       assert.equal(liveSnap.tools.running[0].name, 'run_command');
       assert.equal(liveSnap.tools.running[0].summary.includes('bbbb'), false);
 
-      // SSE /api/stream emits an initial snapshot event frame
+      // SSE /api/stream emits an initial snapshot event frame and updates /healthz activeClients 0 -> 1 -> 0
       const sseRes = await fetch(`${panel.origin}/api/stream?session=live-1&token=${encodeURIComponent(panel.token)}`);
       assert.equal(sseRes.status, 200);
       assert.ok(sseRes.headers.get('content-type')?.includes('text/event-stream'));
@@ -257,7 +257,17 @@ describe('dispatch hub HTTP and SSE server', () => {
         if (done) break;
         received += new TextDecoder().decode(value);
       }
+      const hzActive = await (await fetch(`${panel.origin}/healthz`)).json();
+      assert.equal(hzActive.activeClients, 1);
+      assert.ok(hzActive.lastClientAt > 0);
       await reader.cancel();
+      let hzAfter = hzActive;
+      for (let i = 0; i < 20; i += 1) {
+        hzAfter = await (await fetch(`${panel.origin}/healthz`)).json();
+        if (hzAfter.activeClients === 0) break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      assert.equal(hzAfter.activeClients, 0);
       assert.ok(received.includes('event: snapshot'));
       assert.ok(received.includes('Live Task'));
     } finally {

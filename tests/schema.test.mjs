@@ -49,6 +49,9 @@ describe('normalizeEvent', () => {
   test('sanitizes session ids, statuses and text', () => {
     const ev = normalizeEvent({ kind: 'plan.update', session: '../evil', items: [{ title: ' Step  one ', status: 'IN-PROGRESS' }, { title: '' }] });
     assert.equal(ev.session, 'default');
+    assert.equal(normalizeEvent({ kind: 'note', session: '..', text: 'dotdot' }).session, 'default');
+    assert.equal(normalizeEvent({ kind: 'note', session: '.', text: 'dot' }).session, 'default');
+    assert.equal(normalizeEvent({ kind: 'bot.start', id: 'b1', childSession: '..' }).childSession, '');
     assert.deepEqual(ev.items, [{ title: 'Step one', status: 'pending' }]);
     const ok = normalizeEvent({ kind: 'plan.update', session: 'abc-1', items: [{ title: 'A', status: 'done' }] });
     assert.equal(ok.session, 'abc-1');

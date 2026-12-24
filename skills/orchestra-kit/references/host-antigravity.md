@@ -20,9 +20,9 @@ Pages that need a real browser go to the `browser` agent, not to a worker with a
 
 `update_steps` shows a checklist (send the full list each time). `update_focus` sets the one-line headline. The dispatch panel reads both from the conversation transcript, so keep them current.
 
-## The panel
+## The panel (Mandatory)
 
-`[Orchestra Dispatch](sidecar://orchestra-kit/dispatch-monitor/)` opens the side-pane view. It lists the plan, running and finished bots, tool calls, token use and shared-memory state. It only reads local files and never changes the project.
+**Always surface `[Orchestra Dispatch](sidecar://orchestra-kit/dispatch-monitor/)` immediately whenever Orchestra Kit is used on a task.** It lists the plan, running and finished bots, tool calls, token use and shared-memory state. It only reads local files and never changes the project.
 
 Check that it is up: the sidecar is listed under the plugin in Antigravity settings. If it is off, tell the user instead of emitting a dead link.
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // Build (and optionally install) the Antigravity plugin bundle.
 //
 //   node scripts/build.mjs [--out dir] [--install] [--install-dir dir] [--skip-tests] [--force]
@@ -9,19 +11,22 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runChecks } from './check-bundle.mjs';
+import { buildTarget, defaultTargetOut, resolveTargets, verifyTarget } from '../targets/index.mjs';
+import { syncLicenses as syncTargetLicenses } from '../targets/common.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const BUNDLE_ITEMS = ['plugin.json', 'hooks.json', 'LICENSE', 'NOTICE', 'README.md', 'assets', 'agents', 'skills', 'lib', 'sidecars'];
-const BUNDLE_SCRIPTS = ['board.mjs', 'run-external.mjs', 'hook-telemetry.mjs'];
+const BUNDLE_SCRIPTS = ['board.mjs', 'run-external.mjs', 'hook-telemetry.mjs', 'hook-bridge.mjs', 'panel.mjs'];
 
 export function parseArgs(argv) {
-  const o = { root: ROOT, out: null, install: false, installDir: null, skipTests: false, force: false };
+  const o = { root: ROOT, out: null, target: 'antigravity', install: false, installDir: null, skipTests: false, force: false };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--install') o.install = true;
     else if (a === '--skip-tests') o.skipTests = true;
     else if (a === '--force') o.force = true;
+    else if (a === '--target') o.target = argv[++i] ?? 'antigravity';
     else if (a === '--out') o.out = path.resolve(argv[++i] ?? '');
     else if (a === '--install-dir') o.installDir = path.resolve(argv[++i] ?? '');
     else if (a === '--root') o.root = path.resolve(argv[++i] ?? '');
@@ -61,22 +66,8 @@ export function assemble(root, out) {
   for (const s of BUNDLE_SCRIPTS) fs.copyFileSync(path.join(root, 'scripts', s), path.join(out, 'scripts', s));
 }
 
-export function verifyBundle(out) {
-  const errors = [];
-  const need = [
-    'plugin.json', 'hooks.json', 'LICENSE', 'NOTICE', 'README.md', 'assets/logo.svg',
-    'agents/team-reviewer.md', 'agents/team-reviewer-deep.md', 'agents/team-liaison.md', 'agents/team-skill-router.md',
-    'skills/orchestra-kit/SKILL.md', 'skills/skill-dispatcher/SKILL.md', 'skills/team-memory/SKILL.md',
-    'skills/external-delegation/SKILL.md', 'skills/team-handover/SKILL.md',
-    'lib/dispatch-hub/server.mjs', 'lib/dispatch-hub/panel.html', 'lib/dispatch-hub/icons.mjs',
-    'sidecars/dispatch-monitor/sidecar.json', 'sidecars/dispatch-monitor/main.mjs',
-    ...BUNDLE_SCRIPTS.map((s) => `scripts/${s}`),
-  ];
-  for (const n of need) if (!fs.existsSync(path.join(out, n))) errors.push(`missing in bundle: ${n}`);
-  for (const bad of ['tests', 'docs', '.git', 'node_modules', 'package.json']) {
-    if (fs.existsSync(path.join(out, bad))) errors.push(`dev item leaked into bundle: ${bad}`);
-  }
-  return errors;
+export function verifyBundle(out, target = 'antigravity') {
+  return verifyTarget(target, out);
 }
 
 export function installBundle(out, { installDir = null, force = false, env = process.env } = {}) {
@@ -117,20 +108,49 @@ export function installBundle(out, { installDir = null, force = false, env = pro
 
 export function build(opts = {}) {
   const root = path.resolve(opts.root || ROOT);
-  const out = path.resolve(opts.out || path.join(root, 'dist', 'orchestra-kit'));
-  syncLicenses(root);
+  const targets = resolveTargets(opts.target || 'antigravity');
+  syncTargetLicenses(root);
   const errors = runChecks(root);
   if (errors.length) throw new Error(`checks failed:\n${errors.join('\n')}`);
   if (!opts.skipTests) {
     const r = spawnSync(process.execPath, ['--test', 'tests/*.test.mjs'], { cwd: root, stdio: 'inherit' });
     if (r.status !== 0) throw new Error(`tests failed with exit code ${r.status}`);
   }
-  assemble(root, out);
-  const bundleErrors = verifyBundle(out);
-  if (bundleErrors.length) throw new Error(`bundle verification failed:\n${bundleErrors.join('\n')}`);
-  const result = { ok: true, out };
-  if (opts.install) Object.assign(result, installBundle(out, opts));
-  return result;
+
+  const built = [];
+  for (const t of targets) {
+    const targetOut = opts.out && targets.length === 1
+      ? path.resolve(opts.out)
+      : defaultTargetOut(root, t);
+    const info = buildTarget({ root, target: t, out: targetOut });
+    const bundleErrors = verifyTarget(t, targetOut);
+    if (bundleErrors.length) throw new Error(`${t} bundle verification failed:\n${bundleErrors.join('\n')}`);
+
+    // Preserve legacy dist/orchestra-kit mirror when building default antigravity without custom --out
+    if (t === 'antigravity' && !opts.out) {
+      const legacyOut = path.join(root, 'dist', 'orchestra-kit');
+      fs.rmSync(legacyOut, { recursive: true, force: true });
+      copyTree(targetOut, legacyOut);
+      built.push({ ...info, legacyOut });
+    } else {
+      built.push(info);
+    }
+  }
+
+  if (targets.length === 1) {
+    const single = built[0];
+    const out = single.out;
+    const result = { ok: true, target: single.target, out };
+    if (opts.install) {
+      if (single.target !== 'antigravity') {
+        throw new Error(`use scripts/install.mjs --host ${single.target} to install ${single.target}`);
+      }
+      Object.assign(result, installBundle(out, opts));
+    }
+    return result;
+  }
+
+  return { ok: true, targets: built };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {

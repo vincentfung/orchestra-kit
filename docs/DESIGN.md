@@ -1,17 +1,25 @@
-# Orchestra Kit — Clean-Room Architecture & Dispatch Panel Design
+# Orchestra Kit (Universal Edition) — Clean-Room Architecture & Dispatch Panel Design
 
-**Document Version**: `2026-12-16_V1.3`  
-**Package Version**: `1.3.0`  
-**Author / Licensor**: `vincent` (`MIT License with Commons Clause v1.0`, see `../LICENSE` and `../NOTICE`)
+**Document Version**: `2026-12-24_V2.0-alpha.2`  
+**Package Version**: `2.0.0-alpha.2`  
+**Author / Licensor**: `vincent` (`AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial`, see `../LICENSE`, `../COMMERCIAL-LICENSE.md`, and `../NOTICE`)
 
 ---
 
-## 1. Clean-Room Scope & Provenance
+## 1. Clean-Room Scope & Multi-Host Decoupling (`v2.0.0-alpha.2`)
 
-`orchestra-kit` `1.0.0` is a clean-room implementation authored from functional specifications without copying upstream source text or scripts:
-- **Retained self-authored core modules**: `skills/skill-dispatcher/`, `skills/team-memory/`, `agents/team-skill-router.md`, and their unit tests (`tests/skill-catalog.test.mjs`, `tests/team-memory.test.mjs`), unified under version `1.0.0`.
-- **Clean-room orchestration layer**: Minimal, Antigravity-native rewrites of `skills/orchestra-kit/` (`SKILL.md` + 5 focused references), `skills/external-delegation/`, `skills/team-handover/`, subagent roles (`team-reviewer`, `team-reviewer-deep`, `team-liaison`), `scripts/board.mjs`, `scripts/run-external.mjs`, `scripts/check-bundle.mjs`, and `scripts/build.mjs`.
-- **New Dispatch Telemetry & Sidecar UI**: `lib/dispatch-hub/`, `sidecars/dispatch-monitor/`, and `scripts/hook-telemetry.mjs`.
+`orchestra-kit` (`Orchestra Kit (Universal Edition)`) separates the host-neutral core from thin host adapters and per-target build emitters:
+- **Immutable shared core (`lib/dispatch-hub/`, `skills/`, `scripts/`)**: `schema.mjs` (idempotent tool counts + secret redaction), `reducer.mjs`, `store.mjs` (events partitioned under `$ORCHESTRA_KIT_HOME/telemetry/events/<host>/<session>.ndjson` + per-host `hub-<host>.lock`), `board.mjs`, `team-memory.mjs` + `auto-promote.mjs`, `skill-catalog.mjs`, `panel.html` + `icons.mjs`.
+- **Host adapters (`lib/adapters/`, `lib/mcp/`)**:
+  - Transcript tail adapters: `lib/dispatch-hub/antigravity.mjs` (Antigravity), `lib/adapters/transcripts/codex.mjs` (`codex-cli 0.174+` rollout JSONL), and `lib/adapters/transcripts/zcode.mjs` (Zcode `model-io-sess_*.jsonl`).
+  - Unified fail-open hook bridge (`lib/adapters/hook-bridge.mjs`, `scripts/hook-bridge.mjs`) supporting Antigravity (`injectSteps`), Codex/Zcode/DSH (`hookSpecificOutput`).
+  - Zero-dependency Stdio MCP server (`lib/mcp/server.mjs`) exposing `orchestra_board`, `orchestra_skill_route`, `orchestra_memory_slice`, `orchestra_memory_propose`, `orchestra_emit_event`, and `orchestra_panel_url` strictly bound to `--host`.
+- **Multi-target compiler (`templates/agents/` + `targets/`)**: Emits native packages for **Antigravity** (`dist/antigravity/orchestra-kit/`), **Codex** (`dist/codex/orchestra-kit/`), **Zcode** (`dist/zcode/orchestra-kit/`), and **DeepSeekHarness** (`dist/dsh/dsh-plugin-orchestra-kit/`, Cordis ESM plugin).
+
+## 1.1 Strict Host-Scoped Panel Isolation
+
+- Panels **never mix sessions across hosts**: `createHub({ hostScope })` and `startServer({ hostScope })` discover only the bound host's transcript adapter and `events/<host>/` stream, reject mismatched foreign `host` writes on `POST /api/events`, and filter `Session` memory captures to `agent === hostScope`.
+- Cross-agent shared memory (`~/.agents/memory/` `Mine` & `Pending` views) remains shared across hosts and protected by `.write.lock` before auto-promote cooldown evaluation.
 
 ## 2. Universal Dispatch Event Schema (v1)
 
@@ -55,3 +63,25 @@ To avoid double-counting tool calls when the transcript adapter is active on Ant
 - **Constant-Time Token Auth**: Every `/api/*` route checks `x-sidecar-token` or `?token=` against `ANTIGRAVITY_SIDECAR_UI_TOKEN` (or random 18-byte `base64url` token) using `crypto.timingSafeEqual`.
 - **Strict CSP & Safe DOM**: `GET /` serves `Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'`. `panel.html` constructs all nodes with `document.createElement` and `textContent` — zero `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, or `eval`.
 - **Secret Redaction**: `schema.mjs` redacts API keys, Bearer/Basic headers, and `token=`/`password=` assignments before storing event summaries or logs.
+
+---
+
+## 5. Multi-Host Maintenance SOP (Hub-and-Spoke)
+
+To maximize per-host diagnostic accuracy while preventing cross-host regressions, maintenance follows the **Hub-and-Spoke** model documented in [CONTRIBUTING.md](../CONTRIBUTING.md):
+
+- **Spoke (Host Agent owns directly in a source-repo branch/worktree)**: `lib/adapters/transcripts/<host>.mjs`, `targets/<host>.mjs`, and `tests/adapter-<host>.test.mjs`.
+- **Hub (Director / Coordinator owns)**: `lib/dispatch-hub/*`, `lib/mcp/server.mjs`, `scripts/*`, `targets/common.mjs`, `panel.html`, and cross-host integration tests.
+- Installed plugin caches are **never** edited directly; all changes must pass `check-bundle.mjs` → `build.mjs --target all --skip-tests` → full `node --test tests/*.test.mjs`.
+
+---
+
+## 6. Next Milestone — Cross-Device & Cloud Agent Memory GitHub Sync (Planned)
+
+After `v2.0.0-alpha.2` is released on `main`, a dedicated branch will implement multi-directional shared memory synchronization with default **private** repository name **`UniversalMemory-OrchestraKitCreated`**:
+
+1. **Private-repo security**: reject public remotes by default, re-scan staged diffs with `redactSecrets()` prior to push, authenticate cloud agents strictly via in-memory `GIT_ASKPASS` (`SHARED_MEMORY_GIT_TOKEN`), and `.gitignore` lock/tmp files.
+2. **Zero-conflict storage model**: device-sharded `inbox/YYYY-MM-DD/<agent>-<deviceId>.md`, deterministic `MEMORY.md` auto-rebuild on merge conflict, safe `.conflict-<deviceId>-<ts>.md` fork for curated conflicts, and `syncRole: "primary" | "replica"` with content-hash deduplication for `auto-promote`.
+3. **Guided first-run init (`memory-sync.json`)**: bind existing private repo, create private `UniversalMemory-OrchestraKitCreated` via `gh repo create --private`, or explicitly choose `local-only`.
+4. **Async non-blocking sync triggers**: detached `SessionStart` pull (8s timeout), debounced 30s push on `Stop`/`save`/`auto-promote`, Sidecar 15-minute bidirectional timer, and `orchestra_memory_sync` MCP tool.
+5. **Cloud Agent 2-env-var bootstrap**: stateless containers configure `SHARED_MEMORY_REMOTE` + `SHARED_MEMORY_GIT_TOKEN` and run `team-memory.mjs sync bootstrap`.

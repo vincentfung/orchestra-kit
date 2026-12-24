@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // Run another vendor's CLI agent as a bounded, logged job.
 //
 //   node scripts/run-external.mjs probe [--also name]
@@ -20,11 +22,16 @@ const PASS_ENV = [
   'PATH', 'Path', 'PATHEXT', 'SystemRoot', 'SYSTEMROOT', 'ComSpec', 'COMSPEC', 'HOME', 'USERPROFILE', 'APPDATA',
   'LOCALAPPDATA', 'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL', 'TERM', 'SHELL',
 ];
+const HOST_SCOPE_ENV = new Set(['ANTIGRAVITY_CONVERSATION_ID', 'CODEX_THREAD_ID', 'ZCODE_SESSION_ID', 'DSH_SESSION_ID']);
+const DEFAULT_PROBE_TARGETS = ['agy', 'codex', 'zcode', 'dsh', 'opencode', 'claude', 'cursor'];
 const LOG_CAP = 5 * 1024 * 1024;
 const TAIL_CHARS = 4000;
 
 export function resolveCommand(name, env = process.env) {
-  const exts = process.platform === 'win32' ? ['', ...String(env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';')] : [''];
+  const pathext = String(env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean);
+  const exts = process.platform === 'win32'
+    ? (path.extname(name) ? [''] : [...pathext, ''])
+    : [''];
   const hasSep = /[\\/]/.test(name);
   const dirs = hasSep ? [''] : String(env.PATH || env.Path || '').split(path.delimiter).filter(Boolean);
   for (const dir of dirs) {
@@ -90,7 +97,7 @@ export async function runExternal({ name, cwd = process.cwd(), promptFile, timeo
 
   const childEnv = {};
   for (const k of PASS_ENV) if (env[k] !== undefined) childEnv[k] = env[k];
-  for (const k of Object.keys(env)) if (k.startsWith('ORCHESTRA_KIT_') || k === 'ANTIGRAVITY_CONVERSATION_ID') childEnv[k] = env[k];
+  for (const k of Object.keys(env)) if (k.startsWith('ORCHESTRA_KIT_') || HOST_SCOPE_ENV.has(k)) childEnv[k] = env[k];
   for (const k of passEnv) if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && env[k] !== undefined) childEnv[k] = env[k];
 
   const logDir = path.join(cwd, 'docs', 'agent-team', 'runs');
@@ -105,14 +112,15 @@ export async function runExternal({ name, cwd = process.cwd(), promptFile, timeo
   };
   fs.writeFileSync(logFile, `# ${label}\nstarted: ${new Date(started).toISOString()}\ncommand: ${redact(command.join(' '))}\ncwd: ${cwd}\n---\n`, 'utf8');
 
+  const host = sanitizeId(String(env.ORCHESTRA_KIT_HOST_SCOPE || '').toLowerCase(), '') || 'antigravity';
   const botId = `ext-${label}`.slice(0, 80);
   const firstLine = prompt.split(/\r?\n/).find((l) => l.trim()) || '';
-  emitEvent({ kind: 'bot.start', host: 'external', id: botId, role: label, type: command[0], external: true, task: firstLine }, { env });
+  emitEvent({ kind: 'bot.start', host, id: botId, role: label, type: command[0], external: true, task: firstLine }, { env, hostScope: host });
 
   const finish = (code, extra = '') => {
     const ms = Date.now() - started;
     log(`\n---\nexit: ${code}${extra}\nduration: ${ms}ms\n`);
-    emitEvent({ kind: 'bot.end', host: 'external', id: botId, ok: code === 0, note: extra.trim() || `exit ${code}` }, { env });
+    emitEvent({ kind: 'bot.end', host, id: botId, ok: code === 0, note: extra.trim() || `exit ${code}` }, { env, hostScope: host });
     return { code, ms, logFile };
   };
 
@@ -172,8 +180,10 @@ function parse(argv) {
       const key = a.slice(2);
       const val = head[i + 1];
       if (key === 'env' || key === 'also') {
-        flags[key].push(val);
-        i += 1;
+        if (val !== undefined && !val.startsWith('--')) {
+          flags[key].push(val);
+          i += 1;
+        }
       } else if (val === undefined || val.startsWith('--')) flags[key] = true;
       else {
         flags[key] = val;
@@ -188,7 +198,9 @@ export async function main(argv, { env = process.env, out = (s) => process.stdou
   const { positional, flags, command } = parse(argv);
   const sub = positional[0];
   if (sub === 'probe') {
-    const rows = probe(['agy', 'codex', 'opencode', ...flags.also.filter(Boolean)], env);
+    const extras = flags.also.flatMap((v) => String(v || '').split(',')).map((s) => s.trim()).filter(Boolean);
+    const targets = [...new Set([...DEFAULT_PROBE_TARGETS, ...extras])];
+    const rows = probe(targets, env);
     for (const r of rows) out(r.found ? `${r.name}\tfound\t${r.version || '(no version output)'}\t${r.path}` : `${r.name}\tmissing`);
     return 0;
   }

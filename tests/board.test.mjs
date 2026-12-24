@@ -110,5 +110,10 @@ describe('board CLI lifecycle', () => {
     assert.equal(lines.at(-1).kind, 'board.snapshot');
     assert.equal(lines.at(-1).tasks.length, 2);
     assert.equal(leaseConflicts(loadBoard(boardPath({}, proj))).length, 0);
+
+    // Value flags accept values starting with -- without misparsing
+    const dashAdd = execBoard(['add', '--title', '--check flag handling', '--note', '--preserve'], { cwd: proj, env });
+    assert.equal(dashAdd.code, 0);
+    assert.equal(loadBoard(boardPath({}, proj)).tasks.at(-1).title, '--check flag handling');
   });
 });
