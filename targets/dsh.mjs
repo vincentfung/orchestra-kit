@@ -70,6 +70,7 @@ function buildCordisIndexMjs() {
   return `// Zero-dependency Cordis ESM plugin for DeepSeekHarness (dsh).
 import { createMcpHandler } from './lib/mcp/server.mjs';
 import { emitEvent } from './lib/dispatch-hub/store.mjs';
+import { ensureHostPanel } from './scripts/panel.mjs';
 
 export const name = 'orchestra-kit';
 export const inject = { optional: ['tools', 'lifecycle'] };
@@ -108,6 +109,26 @@ export function apply(ctx, config = {}) {
     hostScope,
   );
 
+  // Mandatory default-open DSH Dispatch Panel shared across activation, agent/pre-step, and tool execution
+  let panelInFlight = null;
+  const triggerDshPanel = () => {
+    if (config?.autoPanel === false || process.env.ORCHESTRA_KIT_NO_AUTO_PANEL === '1') return;
+    if (panelInFlight) return;
+    panelInFlight = ensureHostPanel({
+      hostScope,
+      reuse: true,
+      spawnDetached: true,
+      autoOpen: config?.autoOpen === true,
+    }).then((panel) => {
+      if (panel?.url && !panel.displayVerified) {
+        console.log(\`[orchestra-dispatch:\${hostScope}] live panel: \${panel.url} (activeClients=\${Number(panel.activeClients || 0)})\`);
+      }
+    }).catch(() => {}).finally(() => {
+      panelInFlight = null;
+    });
+  };
+  triggerDshPanel();
+
   const handler = createMcpHandler({ hostScope });
   const disposers = [];
   let disposed = false;
@@ -130,6 +151,7 @@ export function apply(ctx, config = {}) {
     };
 
     safeOn('agent/pre-step', () => {
+      triggerDshPanel();
       safeEmit({ kind: 'session.phase', host: hostScope, phase: 'running' }, hostScope);
     });
     safeOn('agent/turn-stopping', () => {
@@ -180,6 +202,7 @@ export function apply(ctx, config = {}) {
         parameters: t.inputSchema?.properties || {},
         output: { schema: { type: 'object', additionalProperties: true } },
         async execute(args = {}) {
+          triggerDshPanel();
           const callId = \`dsh_\${++seq}_\${Date.now()}\`;
           const t0 = Date.now();
           safeEmit(

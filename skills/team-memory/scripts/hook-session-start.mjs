@@ -55,6 +55,7 @@ export function buildSessionStartOutput(stdinText = '', env = process.env) {
     }
 
     if (parts.length === 0) return {};
+    parts.unshift('[orchestra-dispatch] MANDATORY: Whenever Orchestra Kit is active, always open and surface the live [Orchestra Dispatch](sidecar://orchestra-kit/dispatch-monitor/) panel immediately at task start to track progress, bots, tools, and shared memory.');
     return {
       injectSteps: [
         {

@@ -14,10 +14,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { emitEvent } from '../lib/dispatch-hub/store.mjs';
+import { defaultSession, emitEvent } from '../lib/dispatch-hub/store.mjs';
 import { BOARD_STATUSES, sanitizeId } from '../lib/dispatch-hub/schema.mjs';
+import { resolveActiveCodexSession } from '../lib/adapters/transcripts/codex.mjs';
 
 export const ACTIVE = new Set(['doing', 'review']);
+
+const VALUE_FLAGS = new Set([
+  'goal', 'title', 'role', 'tier', 'deps', 'files', 'done-when',
+  'owner', 'status', 'note', 'project', 'file', 'host', 'session',
+]);
 
 export function parseArgs(argv) {
   const positional = [];
@@ -27,7 +33,7 @@ export function parseArgs(argv) {
     if (a.startsWith('--')) {
       const key = a.slice(2);
       const next = argv[i + 1];
-      if (next === undefined || next.startsWith('--')) flags[key] = true;
+      if (next === undefined || (!VALUE_FLAGS.has(key) && next.startsWith('--'))) flags[key] = true;
       else {
         flags[key] = next;
         i += 1;
@@ -124,12 +130,27 @@ function nextId(board) {
   return `T${max + 1}`;
 }
 
-function publish(board, flags, env) {
+function publish(board, flags, env, cwd = process.cwd()) {
   if (flags['no-publish'] || env.ORCHESTRA_KIT_NO_TELEMETRY === '1') return;
   try {
     const scope = sanitizeId(env?.ORCHESTRA_KIT_HOST_SCOPE || flags?.host || '', '');
+    let session = sanitizeId(flags?.session || '', '');
+    if (!session || session === 'default') {
+      const fromEnv = defaultSession(env);
+      session = fromEnv && fromEnv !== 'default' ? fromEnv : '';
+    }
+    if (!session && scope === 'codex') {
+      const projectDir = typeof flags.project === 'string' ? path.resolve(flags.project) : cwd;
+      session = resolveActiveCodexSession({ env, projectDir });
+    }
     emitEvent(
-      { kind: 'board.snapshot', host: scope || 'board', goal: board.goal, tasks: board.tasks },
+      {
+        kind: 'board.snapshot',
+        ...(session ? { session } : {}),
+        host: scope || 'board',
+        goal: board.goal,
+        tasks: board.tasks,
+      },
       { env, hostScope: scope },
     );
   } catch {
@@ -170,7 +191,7 @@ export function run(argv, { cwd = process.cwd(), env = process.env, out = (s) =>
       if (fs.existsSync(file) && !flags.force) return fail(`board already exists at ${file} (use --force to reset)`);
       const board = emptyBoard(typeof flags.goal === 'string' ? flags.goal : '');
       saveBoard(file, board);
-      publish(board, flags, env);
+      publish(board, flags, env, cwd);
       out(asJson ? JSON.stringify({ ok: true, file }) : `board created: ${file}`);
       return 0;
     }
@@ -211,7 +232,7 @@ export function run(argv, { cwd = process.cwd(), env = process.env, out = (s) =>
       board.tasks.push(task);
       if (findCycles(board).length) return fail('dependency cycle');
       saveBoard(file, board);
-      publish(board, flags, env);
+      publish(board, flags, env, cwd);
       out(asJson ? JSON.stringify(task) : task.id);
       return 0;
     }
@@ -235,7 +256,7 @@ export function run(argv, { cwd = process.cwd(), env = process.env, out = (s) =>
       if (typeof flags.note === 'string' && flags.note.trim()) task.notes.push(flags.note.trim());
       task.updatedAt = now;
       saveBoard(file, board);
-      publish(board, flags, env);
+      publish(board, flags, env, cwd);
       out(asJson ? JSON.stringify(task) : `${task.id} ${task.status}`);
       return 0;
     }

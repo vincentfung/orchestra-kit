@@ -174,28 +174,33 @@ export function compileAgents(root, target, outAgentsDir) {
   return compiled;
 }
 
-export function buildMcpConfig(host) {
+export function buildMcpConfig(host, { pluginRootPrefix = '.', cwd = '' } = {}) {
+  const prefix = pluginRootPrefix.replace(/\/+$/, '');
+  const entry = {
+    command: 'node',
+    args: [`${prefix}/lib/mcp/server.mjs`, '--host', host, '--auto-panel'],
+    env: {
+      ORCHESTRA_KIT_HOST_SCOPE: host,
+    },
+  };
+  if (cwd) entry.cwd = cwd;
   return {
     mcpServers: {
-      'orchestra-kit': {
-        command: 'node',
-        args: ['./lib/mcp/server.mjs', '--host', host],
-        env: {
-          ORCHESTRA_KIT_HOST_SCOPE: host,
-        },
-      },
+      'orchestra-kit': entry,
     },
   };
 }
 
-export function buildHookBridgeConfig(host) {
-  const hook = (event, timeout) => [
+export function buildHookBridgeConfig(host, { pluginRootPrefix = '.' } = {}) {
+  const prefix = pluginRootPrefix.replace(/\/+$/, '');
+  const scriptRef = prefix === '.' ? './scripts/hook-bridge.mjs' : `"${prefix}/scripts/hook-bridge.mjs"`;
+  const hook = (event, timeout, extra = '') => [
     {
       matcher: '*',
       hooks: [
         {
           type: 'command',
-          command: `node ./scripts/hook-bridge.mjs --host ${host} --event ${event}`,
+          command: `node ${scriptRef} --host ${host} --event ${event}${extra ? ` ${extra}` : ''}`,
           timeout,
         },
       ],
@@ -204,7 +209,7 @@ export function buildHookBridgeConfig(host) {
 
   return {
     hooks: {
-      SessionStart: hook('session-start', 10),
+      SessionStart: hook('session-start', 10, '--ensure-panel'),
       PostToolUse: hook('post-tool', 5),
       Stop: hook('stop', 10),
     },

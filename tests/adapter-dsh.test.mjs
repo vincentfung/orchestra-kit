@@ -88,4 +88,26 @@ describe('DeepSeekHarness (dsh) zstd v4 transcript adapter', () => {
     assert.equal(snap.usage.cacheRead, 40);
     assert.equal(snap.usage.output, 35);
   });
+
+  test('clamps negative limit to empty array and recovers incomplete trailing zstd line', () => {
+    const sRoot = path.join(tmp, 'sessions-edge');
+    const dir = path.join(sRoot, '--ws--', 'session-33333333-3333-3333-3333-333333333333');
+    fs.mkdirSync(dir, { recursive: true });
+    const f = path.join(dir, 'session.v4.jsonl.zstd');
+    const partial = '{"type":"session","cwd":"/r"}\n{"type":"turn/st';
+    fs.writeFileSync(f, zlib.zstdCompressSync(Buffer.from(partial)));
+
+    assert.deepEqual(listDshTranscripts(sRoot, { limit: -5 }), []);
+
+    const got = [];
+    const tail = new ZstdJsonlTail(f, (r) => got.push(r.type));
+    assert.equal(tail.poll(), 1);
+    assert.deepEqual(got, ['session']);
+
+    // Flush the trailing line with newline; second poll must recover it
+    const complete = '{"type":"session","cwd":"/r"}\n{"type":"turn/start","data":{"turn":1}}\n';
+    fs.writeFileSync(f, zlib.zstdCompressSync(Buffer.from(complete)));
+    assert.equal(tail.poll(), 1);
+    assert.deepEqual(got, ['session', 'turn/start']);
+  });
 });

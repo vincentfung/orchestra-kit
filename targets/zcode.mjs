@@ -40,7 +40,10 @@ export function buildZcode({ root, out }) {
   prepareOutDir(out);
 
   const rootManifest = readRootManifest(root);
-  const mcp = buildMcpConfig('zcode');
+  const mcp = buildMcpConfig('zcode', {
+    pluginRootPrefix: '${CLAUDE_PLUGIN_ROOT}',
+    cwd: '${CLAUDE_PROJECT_DIR}',
+  });
   const zcodePlugin = {
     name: 'orchestra-kit',
     version: rootManifest.version,
@@ -56,7 +59,7 @@ export function buildZcode({ root, out }) {
 
   writeJson(path.join(out, '.zcode-plugin', 'plugin.json'), zcodePlugin);
   writeJson(path.join(out, '.mcp.json'), mcp);
-  writeJson(path.join(out, 'hooks', 'hooks.json'), buildHookBridgeConfig('zcode'));
+  writeJson(path.join(out, 'hooks', 'hooks.json'), buildHookBridgeConfig('zcode', { pluginRootPrefix: '${CLAUDE_PLUGIN_ROOT}' }));
 
   compileAgents(root, 'zcode', path.join(out, 'agents'));
   copyRuntimeFiles(root, out, { scripts: DEFAULT_RUNTIME_SCRIPTS });

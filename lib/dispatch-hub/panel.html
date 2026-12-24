@@ -1236,6 +1236,7 @@ body {
     return el('div', { 'class': 'st-tool' },
       statusIconNode(st, running ? t('running') : (x.ok ? t('done') : t('failed'))),
       el('span', { 'class': 'st-tool-name', text: x.name }),
+      x.bot ? el('span', { 'class': 'st-chip', text: x.bot }) : null,
       el('span', { 'class': 'st-tool-sum', title: x.summary || '', text: x.summary || '' }),
       el('span', { 'class': 'st-tool-ms', text: running ? dur(x.elapsedMs) : msShort(x.ms) }));
   }

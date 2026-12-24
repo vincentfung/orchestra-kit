@@ -69,10 +69,14 @@ Orchestra Kit runs in strict \`codex\` host scope (\`ORCHESTRA_KIT_HOST_SCOPE=co
 - \`orchestra_emit_event\`: Emit host-scoped dispatch telemetry into \`~/.orchestra-kit/telemetry/events/codex/\`.
 - \`orchestra_panel_url\`: Launch or reuse the standalone Codex-scoped Orchestra Dispatch panel.
 
+## Mandatory Dispatch Panel Rule
+Whenever Orchestra Kit is enabled and used in Codex, ALWAYS call \`orchestra_panel_url\` (\`ensureRunning: true\`) at the start of every task. If \`displayVerified\` is \`false\` (\`activeClients === 0\`), open or focus the returned \`url\` in Codex's built-in browser and confirm \`displayVerified: true\` by calling \`orchestra_panel_url\` (\`ensureRunning: false\`). Pass \`openExternal: true\` only when no built-in browser is available.
+
 ## Standalone Dispatch Panel
 \`\`\`sh
 node ./scripts/panel.mjs --host codex
 \`\`\`
+(Add \`--open\` only as a fallback when no built-in browser is available.)
 `;
 }
 

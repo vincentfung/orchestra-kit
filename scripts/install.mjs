@@ -92,7 +92,12 @@ function runHostCli(program, args, { env = process.env } = {}) {
   const resolved = resolveCommand(program, env);
   if (!resolved) return { ok: false, found: false, status: -1, stdout: '', stderr: `${program} not found on PATH` };
   if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(resolved)) {
-    const quoteArg = (a) => (/[\s"&|<>^()]/.test(a) ? `"${a}"` : a);
+    for (const a of [resolved, ...args]) {
+      if (/["\r\n%]/.test(String(a))) {
+        throw new Error(`unsafe argument rejected for .cmd/.bat shim: ${a}`);
+      }
+    }
+    const quoteArg = (a) => (/[\s&|<>^()]/.test(a) ? `"${a}"` : a);
     const line = [quoteArg(resolved), ...args.map(quoteArg)].join(' ');
     const r = spawnSync(env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${line}"`], {
       encoding: 'utf8',
@@ -162,7 +167,7 @@ export function installCodex(out, { env = process.env, dryRun = false, skipMcp =
     runHostCli('codex', ['mcp', 'remove', 'orchestra-kit'], { env });
     const addRes = runHostCli(
       'codex',
-      ['mcp', 'add', 'orchestra-kit', '--env', 'ORCHESTRA_KIT_HOST_SCOPE=codex', '--', 'node', mcpScript, '--host', 'codex'],
+      ['mcp', 'add', 'orchestra-kit', '--env', 'ORCHESTRA_KIT_HOST_SCOPE=codex', '--', 'node', mcpScript, '--host', 'codex', '--auto-panel'],
       { env },
     );
     mcp = {
@@ -175,12 +180,40 @@ export function installCodex(out, { env = process.env, dryRun = false, skipMcp =
   return { host: 'codex', ...res, mcp };
 }
 
+function materializePluginRoot(dir, absRoot) {
+  const posixRoot = absRoot.replace(/\\/g, '/');
+  for (const rel of ['.zcode-plugin/plugin.json', '.mcp.json', 'hooks/hooks.json']) {
+    const f = path.join(dir, rel);
+    if (!fs.existsSync(f)) continue;
+    const raw = fs.readFileSync(f, 'utf8');
+    if (raw.includes('${CLAUDE_PLUGIN_ROOT}')) {
+      fs.writeFileSync(f, raw.replaceAll('${CLAUDE_PLUGIN_ROOT}', posixRoot), 'utf8');
+    }
+  }
+}
+
 export function installZcode(out, { env = process.env, dryRun = false, root = ROOT } = {}) {
   const manifest = readPluginMeta(path.join(out, '.zcode-plugin', 'plugin.json'), root);
   const zHome = env.ZCODE_HOME || path.join(os.homedir(), '.zcode');
   const target = path.join(zHome, 'plugin-workspace', manifest.name);
   const res = installDirWithBackup(out, target, { env, backupLabel: `zcode-${manifest.name}`, dryRun });
-  return { host: 'zcode', ...res };
+
+  // Sync any existing Zcode local cache copy so already-imported Zcode plugins pick up updates immediately
+  const syncedCaches = [];
+  if (!dryRun) {
+    const cacheTarget = path.join(zHome, 'cli', 'plugins', 'cache', 'orchestra-kit-local', manifest.name, manifest.version);
+    if (fs.existsSync(cacheTarget)) {
+      const cRes = installDirWithBackup(out, cacheTarget, { env, backupLabel: `zcode-cache-${manifest.name}`, dryRun: false });
+      materializePluginRoot(cacheTarget, cacheTarget);
+      syncedCaches.push(cRes.target);
+    }
+    const mktTarget = path.join(zHome, 'cli', 'plugins', 'marketplaces', 'orchestra-kit-local');
+    if (fs.existsSync(path.join(mktTarget, '.zcode-plugin'))) {
+      const mRes = installDirWithBackup(out, mktTarget, { env, backupLabel: `zcode-mkt-${manifest.name}`, dryRun: false });
+      syncedCaches.push(mRes.target);
+    }
+  }
+  return { host: 'zcode', ...res, ...(syncedCaches.length ? { syncedCaches } : {}) };
 }
 
 function prepareDshShimEnv(env = process.env) {

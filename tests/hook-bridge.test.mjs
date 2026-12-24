@@ -236,7 +236,14 @@ describe('hook-bridge: session-start, post-tool, post-invocation, stop across ho
     assert.equal(cli.status, 0);
     const parsed = JSON.parse(cli.stdout);
     assert.equal(parsed.hookSpecificOutput?.hookEventName, 'SessionStart');
+    assert.match(parsed.hookSpecificOutput?.additionalContext, /MANDATORY/i);
     assert.ok(fs.existsSync(path.join(env.ORCHESTRA_KIT_HOME, 'telemetry', 'events', 'dsh', 'dsh-cli-1.ndjson')));
+  });
+
+  test('rejects path-traversal host strings in normalizeHost / detectHost', () => {
+    assert.equal(detectHost('../../evil', {}, {}), 'agent');
+    assert.equal(detectHost('..', {}, {}), 'agent');
+    assert.equal(detectHost('.', {}, {}), 'agent');
   });
 });
 

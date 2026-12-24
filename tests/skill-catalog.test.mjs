@@ -77,7 +77,7 @@ describe('skill-catalog: host-adaptive discovery & routing', () => {
     assert.ok(third.skills.some((s) => s.name === 'code-auditor'));
   });
 
-  test('deduplicates symlinks / directory junctions pointing to the same real target', () => {
+  test('deduplicates symlinks / directory junctions pointing to the same real target', (t) => {
     const home = path.join(tmp, 'home-sym');
     const repo = path.join(tmp, 'repo-sym');
     const hub = path.join(tmp, 'hub-sym');
@@ -87,7 +87,15 @@ describe('skill-catalog: host-adaptive discovery & routing', () => {
 
     const realSkill = writeSkill(hub, 'shared-tool', 'Shared skill linked across dirs.');
     const linkPath = path.join(home, '.agents', 'skills', 'shared-tool');
-    fs.symlinkSync(realSkill, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+    try {
+      fs.symlinkSync(realSkill, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+    } catch (err) {
+      if (err?.code === 'EPERM' || err?.code === 'EACCES') {
+        t.skip(`symlink/junction creation blocked in restricted sandbox (${err.code})`);
+        return;
+      }
+      throw err;
+    }
 
     const env = { HOME: home, ORCHESTRA_KIT_HOME: state, SKILL_CATALOG_EXTRA_DIRS: hub };
     const catalog = scanSkills({ root: repo, env });

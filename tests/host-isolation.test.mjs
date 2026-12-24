@@ -195,4 +195,84 @@ describe('strict per-host panel isolation & multi-host concurrency', () => {
     const errs = runChecks(fakeRoot);
     assert.ok(errs.some((e) => e.includes('tests/sample.test.mjs: contains a personal filesystem path')));
   });
+
+  test('links Codex parent-child rollouts, hides child from list, rolls up child tools, and reconciles default board events', () => {
+    const home = path.join(tmp, 'home-codex-pc');
+    const codexDir = path.join(tmp, 'codex-pc-sessions');
+    const memDir = path.join(tmp, 'mem-codex-pc');
+    const env = { ORCHESTRA_KIT_HOME: home, SHARED_MEMORY_DIR: memDir };
+
+    const parentId = '019e201e-4b3a-7443-b36f-5ed1d25ba0d6';
+    const childId = '01a2a5fa-c576-7760-a826-f837a00c1b66';
+    const dayDir = path.join(codexDir, '2026', '12', '24');
+    fs.mkdirSync(dayDir, { recursive: true });
+
+    fs.writeFileSync(path.join(dayDir, `rollout-2026-12-24T02-55-00-${parentId}.jsonl`), [
+      JSON.stringify({ timestamp: '2026-12-24T02:55:00Z', type: 'session_meta', payload: { id: parentId, cwd: '/repo/his', model: 'gpt-6.3-astra', context_window: 258400 } }),
+      JSON.stringify({ timestamp: '2026-12-24T02:55:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Parallel clinical review' }] } }),
+      JSON.stringify({ timestamp: '2026-12-24T02:56:00Z', type: 'world_state', state: { environments: { subagents: `- ${childId}: Lovelace` } } }),
+    ].join('\n') + '\n', 'utf8');
+
+    fs.writeFileSync(path.join(dayDir, `rollout-2026-12-24T02-56-00-${childId}.jsonl`), [
+      JSON.stringify({
+        timestamp: '2026-12-24T02:56:00Z',
+        type: 'session_meta',
+        payload: {
+          id: childId,
+          session_id: parentId,
+          parent_thread_id: parentId,
+          cwd: '/repo/his',
+          thread_source: 'subagent',
+          agent_nickname: 'Lovelace',
+          agent_role: 'worker',
+          context_window: 258400,
+        },
+      }),
+      JSON.stringify({ timestamp: '2026-12-24T02:56:05Z', type: 'event_msg', payload: { type: 'task_started', model_context_window: 258400 } }),
+      JSON.stringify({
+        timestamp: '2026-12-24T02:56:10Z',
+        type: 'event_msg',
+        payload: { type: 'item_completed', item: { type: 'CommandExecution', id: 'c_qc', command: ['node', 'test-qc.cjs'], exit_code: 0 } },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-24T02:56:12Z',
+        type: 'event_msg',
+        payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 12000, cached_input_tokens: 10000, output_tokens: 920, total_tokens: 12920 } } },
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-24T02:56:15Z',
+        type: 'event_msg',
+        payload: { type: 'task_complete', last_agent_message: 'T3 QC passed all 10 tests.' },
+      }),
+    ].join('\n') + '\n', 'utf8');
+
+    // Legacy board snapshot landed in default.ndjson
+    emitEvent({
+      session: 'default',
+      host: 'codex',
+      kind: 'board.snapshot',
+      ts: '2026-12-24T02:57:00Z',
+      goal: 'HIS V6.0',
+      tasks: [{ id: 'T3', title: 'QC tests', status: 'done', role: 'worker', tier: 'standard', owner: 'Lovelace' }],
+    }, { env, hostScope: 'codex' });
+
+    const hub = createHub({ env, home, codexDir, memoryDir: memDir, hostScope: 'codex' });
+    const list = hub.list();
+    assert.deepEqual(list.map((s) => s.id), [parentId]);
+
+    const snap = hub.snapshot(parentId);
+    assert.equal(snap.board.goal, 'HIS V6.0');
+    assert.equal(snap.progress.total, 1);
+    assert.equal(snap.progress.done, 1);
+    assert.equal(snap.progress.percent, 100);
+    assert.equal(snap.bots.length, 1);
+    assert.equal(snap.bots[0].role, 'Lovelace');
+    assert.equal(snap.bots[0].status, 'done');
+    assert.equal(snap.bots[0].contextWindow, 258400);
+    assert.equal(snap.bots[0].contextPercent, 5);
+    assert.equal(snap.bots[0].boardTaskId, 'T3');
+    assert.equal(snap.botSummary.done, 1);
+    assert.equal(snap.botSummary.toolCount, 1);
+    assert.ok(snap.tools.recent.some((t) => t.name === 'shell' && t.bot === 'Lovelace'));
+  });
 });

@@ -4,7 +4,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createMcpHandler, encodeFrame } from '../lib/mcp/server.mjs';
+import { PassThrough } from 'node:stream';
+import { createMcpHandler, encodeFrame, runStdioServer } from '../lib/mcp/server.mjs';
 import { eventsDir, readHubLock } from '../lib/dispatch-hub/store.mjs';
 import { ensureHostPanel, probeHealth } from '../scripts/panel.mjs';
 import { saveMemory } from '../skills/team-memory/scripts/team-memory.mjs';
@@ -37,6 +38,8 @@ function createIsolatedEnv(name, extra = {}) {
     ORCHESTRA_KIT_HOME: kitHome,
     SHARED_MEMORY_DIR: memDir,
     ORCHESTRA_KIT_NO_SCHEDULER: '1',
+    ORCHESTRA_KIT_NO_AUTO_OPEN: '1',
+    ORCHESTRA_KIT_NO_AUTO_PANEL: '1',
     ANTIGRAVITY_CONVERSATION_ID: '',
     CODEX_THREAD_ID: '',
     ZCODE_SESSION_ID: '',
@@ -454,7 +457,7 @@ describe('Zero-dep Stdio MCP Server (--host scoped)', () => {
         jsonrpc: '2.0',
         id: 6,
         method: 'tools/call',
-        params: { name: 'orchestra_panel_url', arguments: { ensureRunning: true, port: 0 } },
+        params: { name: 'orchestra_panel_url', arguments: { ensureRunning: true, port: 0, open: false } },
       });
       const launchedData = JSON.parse(launched.result.content[0].text);
       assert.equal(launchedData.ok, true);
@@ -472,5 +475,180 @@ describe('Zero-dep Stdio MCP Server (--host scoped)', () => {
         try { process.kill(spawnedPid, 'SIGTERM'); } catch {}
       }
     }
+  });
+
+  test('rejects oversized Content-Length frame with -32600 without crashing stdio server', async () => {
+    const env = createIsolatedEnv('oversize-cl');
+    const child = spawn(process.execPath, [SERVER_PATH, '--host', 'codex'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (d) => { stdout += d; });
+    try {
+      child.stdin.write('Content-Length: 99999999\r\n\r\n');
+      await new Promise((r) => setTimeout(r, 150));
+      child.stdin.end();
+      await new Promise((resolve) => child.on('exit', resolve));
+      assert.match(stdout, /Content-Length out of range/);
+    } finally {
+      try { child.kill('SIGTERM'); } catch {}
+    }
+  });
+
+  test('triggers auto-panel once through shared dispatchRaw for both newline and content-length framings', async () => {
+    for (const framing of ['newline', 'content-length']) {
+      const env = createIsolatedEnv(`autopanel-${framing}`, { ORCHESTRA_KIT_NO_AUTO_PANEL: '0' });
+      const stdin = new PassThrough();
+      const stdout = new PassThrough();
+      let outText = '';
+      stdout.setEncoding('utf8');
+      stdout.on('data', (d) => { outText += d; });
+
+      const calls = [];
+      const launcher = async (opts) => {
+        calls.push(opts);
+        return { host: opts.hostScope, reused: calls.length > 1, port: 45123, origin: 'http://127.0.0.1:45123', url: 'http://127.0.0.1:45123/?token=t' };
+      };
+
+      const { done } = runStdioServer({ hostScope: 'codex', env, stdin, stdout, panelLauncher: launcher, autoPanel: true });
+      stdin.write(encodeFrame({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {} } }, framing));
+      stdin.write(encodeFrame({ jsonrpc: '2.0', id: 2, method: 'ping' }, framing));
+      stdin.end();
+      await done;
+      await new Promise((r) => setImmediate(r));
+
+      assert.equal(calls.length, 1, `expected exactly 1 auto-panel launch for ${framing}`);
+      assert.equal(calls[0].hostScope, 'codex');
+      assert.equal(calls[0].reuse, true);
+      assert.equal(calls[0].spawnDetached, true);
+      assert.equal(calls[0].autoOpen, false);
+      assert.match(outText, /orchestra-kit-mcp/);
+    }
+
+    // Invalid JSON must NOT trigger auto-panel
+    const badEnv = createIsolatedEnv('autopanel-invalid-json', { ORCHESTRA_KIT_NO_AUTO_PANEL: '0' });
+    const badIn = new PassThrough();
+    const badOut = new PassThrough();
+    let badCalls = 0;
+    const { done: badDone } = runStdioServer({
+      hostScope: 'codex',
+      env: badEnv,
+      stdin: badIn,
+      stdout: badOut,
+      panelLauncher: async () => { badCalls += 1; },
+      autoPanel: true,
+    });
+    badIn.write('{not valid json\n');
+    badIn.end();
+    await badDone;
+    await new Promise((r) => setImmediate(r));
+    assert.equal(badCalls, 0);
+
+    // Live orchestra_panel_url transitions displayVerified: false -> true -> false with a real SSE viewer
+    const liveEnv = createIsolatedEnv('autopanel-sse-verify', { ORCHESTRA_KIT_NO_AUTO_OPEN: '0' });
+    const opened = [];
+    const opener = (u) => opened.push(u);
+    const p1 = await ensureHostPanel({ hostScope: 'codex', env: liveEnv, reuse: true, autoOpen: true, opener });
+    const codexHandler = createMcpHandler({ hostScope: 'codex', env: liveEnv });
+    try {
+      assert.equal(p1.reused, false);
+      assert.equal(p1.launchAttempted, true);
+      assert.equal(p1.opened, false);
+      assert.equal(p1.displayVerified, false);
+      assert.equal(p1.needsHostOpen, true);
+      assert.equal(opened.length, 1);
+
+      const beforeView = JSON.parse((await codexHandler.handleRequest({
+        jsonrpc: '2.0',
+        id: 201,
+        method: 'tools/call',
+        params: { name: 'orchestra_panel_url', arguments: { ensureRunning: false } },
+      })).result.content[0].text);
+      assert.equal(beforeView.running, true);
+      assert.equal(beforeView.activeClients, 0);
+      assert.equal(beforeView.displayVerified, false);
+      assert.equal(beforeView.needsHostOpen, true);
+      assert.match(beforeView.recommendedAction, /built-in browser/i);
+
+      const sseRes = await fetch(`${p1.origin}/api/stream?token=${encodeURIComponent(p1.token)}`);
+      const reader = sseRes.body.getReader();
+      await reader.read();
+
+      const duringView = JSON.parse((await codexHandler.handleRequest({
+        jsonrpc: '2.0',
+        id: 202,
+        method: 'tools/call',
+        params: { name: 'orchestra_panel_url', arguments: { ensureRunning: false } },
+      })).result.content[0].text);
+      assert.equal(duringView.running, true);
+      assert.equal(duringView.activeClients, 1);
+      assert.equal(duringView.displayVerified, true);
+      assert.equal(duringView.needsHostOpen, false);
+
+      const pLive = await ensureHostPanel({ hostScope: 'codex', env: liveEnv, reuse: true, autoOpen: true, opener });
+      assert.equal(pLive.reused, true);
+      assert.equal(pLive.displayVerified, true);
+      assert.equal(pLive.needsHostOpen, false);
+      assert.equal(opened.length, 1);
+
+      await reader.cancel();
+      for (let i = 0; i < 20; i += 1) {
+        const h = await probeHealth(p1.port);
+        if (Number(h?.activeClients || 0) === 0) break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+
+      const afterView = JSON.parse((await codexHandler.handleRequest({
+        jsonrpc: '2.0',
+        id: 203,
+        method: 'tools/call',
+        params: { name: 'orchestra_panel_url', arguments: { ensureRunning: false } },
+      })).result.content[0].text);
+      assert.equal(afterView.running, true);
+      assert.equal(afterView.activeClients, 0);
+      assert.equal(afterView.displayVerified, false);
+      assert.equal(afterView.needsHostOpen, true);
+    } finally {
+      await p1.close();
+    }
+  });
+
+  test('auto-binds orchestra_board and orchestra_emit_event to active Codex session UUID when env session is unset', async () => {
+    const projDir = path.join(tmp, 'proj-codex-autobind');
+    const codexSessDir = path.join(tmp, 'codex-autobind-sessions', '2026', '12', '24');
+    fs.mkdirSync(projDir, { recursive: true });
+    fs.mkdirSync(codexSessDir, { recursive: true });
+    const activeUuid = '019e201e-4b3a-7443-b36f-5ed1d25ba0d6';
+    const rolloutFile = path.join(codexSessDir, `rollout-2026-12-24T03-00-00-${activeUuid}.jsonl`);
+    fs.writeFileSync(rolloutFile, JSON.stringify({
+      type: 'session_meta',
+      payload: { id: activeUuid, cwd: projDir, model_provider: 'openai' },
+    }) + '\n');
+
+    const env = createIsolatedEnv('codex-autobind', {
+      ORCHESTRA_KIT_SESSION: '',
+      CODEX_SESSIONS_DIR: path.join(tmp, 'codex-autobind-sessions'),
+    });
+
+    const handler = createMcpHandler({ hostScope: 'codex', env });
+    const initRes = JSON.parse((await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 301,
+      method: 'tools/call',
+      params: { name: 'orchestra_board', arguments: { action: 'init', project: projDir, goal: 'Auto bind' } },
+    })).result.content[0].text);
+    assert.equal(initRes.ok, true);
+    assert.equal(initRes.session, activeUuid);
+    assert.equal(initRes.eventEmitted, true);
+
+    const emitRes = JSON.parse((await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 302,
+      method: 'tools/call',
+      params: { name: 'orchestra_emit_event', arguments: { kind: 'note', payload: { text: 'bound' } } },
+    })).result.content[0].text);
+    assert.equal(emitRes.ok, true);
+    assert.equal(emitRes.event.session, activeUuid);
+    assert.ok(fs.existsSync(path.join(eventsDir(env, 'codex'), `${activeUuid}.ndjson`)));
+    assert.equal(fs.existsSync(path.join(eventsDir(env, 'codex'), 'default.ndjson')), false);
   });
 });

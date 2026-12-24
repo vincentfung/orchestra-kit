@@ -670,7 +670,7 @@ export function parseArgs(argv) {
   if (!commands.includes(command)) throw new UsageError(`unknown command: ${command}`);
   const opts = { command, root: process.cwd(), extraRoots: [], json: false, refresh: false, top: 3, maxAgeHours: DEFAULT_MAX_AGE_HOURS };
   const valued = {
-    '--root': 'root', '--query': 'query', '--subtasks': 'subtasks', '--top': 'top',
+    '--root': 'root', '--query': 'query', '--task': 'query', '--subtasks': 'subtasks', '--top': 'top',
     '--max-age-hours': 'maxAgeHours', '--category': 'category', '--availability': 'availability',
     '--from': 'from', '--out': 'out', '--add': 'add', '--remove': 'remove',
   };

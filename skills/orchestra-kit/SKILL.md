@@ -42,9 +42,11 @@ Do small jobs yourself. Reach for a team only when the work has two or more inde
 - **Cap rework.** Allow one focused rework round per card. A second failure means you take over or escalate.
 - **Stop for the user once.** Collect ambiguities during the run and ask them in one batch at the end, unless a step is irreversible.
 
-## Making the work visible
+## Making the work visible (Mandatory)
 
-Keep the plan current with the host's native task list (in Antigravity, `update_steps` and `update_focus`) and with the board. The `dispatch-monitor` sidecar turns both, plus tool calls and bots, into a live overview. Offer it once per session as a link: `[Orchestra Dispatch](sidecar://orchestra-kit/dispatch-monitor/)`.
+**Mandatory panel rule:** Whenever Orchestra Kit is enabled and used on a task, ALWAYS open and surface the live dispatch panel immediately at task start (Step 1) so the user can track live progress, bots, tool calls, and shared memory:
+- In Antigravity: surface `[Orchestra Dispatch](sidecar://orchestra-kit/dispatch-monitor/)` in your opening reply and keep `update_steps`, `update_focus`, and `scripts/board.mjs` synced throughout the run.
+- In Codex, Zcode, and DeepSeekHarness: at the start of every task, call `orchestra_panel_url` (`ensureRunning: true`) to warm/reuse the host-isolated panel. If `displayVerified` is `false` (`activeClients === 0`), open or focus the returned `url` in the host's built-in browser and confirm `displayVerified: true` via `orchestra_panel_url` (`ensureRunning: false`). Pass `openExternal: true` (or run `node ./scripts/panel.mjs --host <host> --open`) only if the host has no built-in browser.
 
 ## Related skills
 

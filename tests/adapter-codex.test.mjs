@@ -7,6 +7,8 @@ import {
   codexTranscriptPath,
   CodexStepTranslator,
   listCodexTranscripts,
+  readCodexSessionMeta,
+  resolveActiveCodexSession,
 } from '../lib/adapters/transcripts/codex.mjs';
 import { applyEvent, buildSnapshot, createState } from '../lib/dispatch-hub/reducer.mjs';
 import { normalizeEvent } from '../lib/dispatch-hub/schema.mjs';
@@ -455,6 +457,217 @@ describe('codex transcript adapter', () => {
         codexTranscriptPath(sessionsDir, 'missing-id'),
         path.join(sessionsDir, 'rollout-missing-id.jsonl'),
       );
+    } finally {
+      removeDir(root);
+    }
+  });
+
+  test('does not false-positive multiline error: file contents and bounds pendingCalls', () => {
+    const tr = new CodexStepTranslator({ sessionId: 'codex-edge' });
+    tr.translate({ timestamp: '2026-12-17T10:00:00Z', type: 'response_item', payload: { type: 'function_call', name: 'read_file', call_id: 'c_doc', arguments: '{}' } });
+    const out = tr.translate({ timestamp: '2026-12-17T10:00:01Z', type: 'response_item', payload: { type: 'function_call_output', call_id: 'c_doc', output: 'line 1 docs\nerror: example docs text' } });
+    assert.equal(out.find((e) => e.kind === 'tool.end').ok, true);
+
+    for (let i = 0; i < 230; i += 1) {
+      tr.translate({ timestamp: '2026-12-17T10:00:02Z', type: 'response_item', payload: { type: 'function_call', name: 'bash', call_id: `c_${i}`, arguments: '{}' } });
+    }
+    assert.ok(tr.pendingCalls.size <= 200);
+  });
+
+  test('recognizes Codex 0.179 native subagents, notifications, collab events, MCP/patch/shell events, and contextWindow', () => {
+    const childA = '01a2a5fa-546d-7720-8e32-9e58f6bb26be';
+    const childB = '01a2a5fa-8fad-78f0-be9f-cf4f7fa837ea';
+    const childC = '01a2a5fa-c576-7760-a826-f837a00c1b66';
+    const steps = [
+      {
+        timestamp: '2026-12-24T02:55:00Z',
+        type: 'event_msg',
+        payload: { type: 'task_started', model_context_window: 258400 },
+      },
+      {
+        timestamp: '2026-12-24T02:55:01Z',
+        type: 'event_msg',
+        payload: { type: 'thread_settings_applied', thread_settings: { model: 'gpt-6.3-astra' } },
+      },
+      {
+        timestamp: '2026-12-24T02:55:02Z',
+        type: 'response_item',
+        payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Run parallel review' }] },
+      },
+      // world_state announces subagents
+      {
+        timestamp: '2026-12-24T02:56:54Z',
+        type: 'world_state',
+        state: {
+          environments: {
+            subagents: `- ${childA}: Carver\n- ${childB}: Bernoulli`,
+          },
+        },
+      },
+      // spawn_agent + output links childC
+      {
+        timestamp: '2026-12-24T02:56:55Z',
+        type: 'response_item',
+        payload: {
+          type: 'function_call',
+          name: 'multi_agent_v1__spawn_agent',
+          call_id: 'call_spawn_c',
+          arguments: JSON.stringify({ agent_type: 'qa', message: 'T3 verify QC rules' }),
+        },
+      },
+      {
+        timestamp: '2026-12-24T02:56:56Z',
+        type: 'response_item',
+        payload: {
+          type: 'function_call_output',
+          call_id: 'call_spawn_c',
+          output: [{ type: 'input_text', text: JSON.stringify({ agent_id: childC, nickname: 'Lovelace' }) }],
+        },
+      },
+      // subagent_notification must finish childA WITHOUT polluting title/lastAsk/userTurns
+      {
+        timestamp: '2026-12-24T02:57:47Z',
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'user',
+          content: [{
+            type: 'input_text',
+            text: `<subagent_notification>\n${JSON.stringify({ agent_path: childA, status: { completed: 'Dose verified.' } })}\n</subagent_notification>`,
+          }],
+        },
+      },
+      // collab_waiting_end marks childB failed
+      {
+        timestamp: '2026-12-24T02:57:50Z',
+        type: 'event_msg',
+        payload: { type: 'collab_waiting_end', statuses: { [childB]: { errored: 'timeout' } } },
+      },
+      // collab_close_end finishes childC
+      {
+        timestamp: '2026-12-24T02:57:55Z',
+        type: 'event_msg',
+        payload: { type: 'collab_close_end', receiver_thread_id: childC },
+      },
+      // mcp_tool_call_end (orchestra_skill_route extracts primary skill)
+      {
+        timestamp: '2026-12-24T02:58:00Z',
+        type: 'event_msg',
+        payload: {
+          type: 'mcp_tool_call_end',
+          call_id: 'mcp-1',
+          invocation: { server: 'orchestra-kit', tool: 'orchestra_skill_route', arguments: { query: 'qa' } },
+          duration: { secs: 0, nanos: 72_000_000 },
+          result: {
+            Ok: {
+              content: [{
+                type: 'text',
+                text: JSON.stringify({ subtasks: [{ query: 'qa', primary: { name: 'team-reviewer' } }] }),
+              }],
+            },
+          },
+        },
+      },
+      // patch_apply_end
+      {
+        timestamp: '2026-12-24T02:58:01Z',
+        type: 'event_msg',
+        payload: {
+          type: 'patch_apply_end',
+          call_id: 'patch-1',
+          success: true,
+          changes: { 'src/app.html': { update: true } },
+        },
+      },
+      // item_completed CommandExecution
+      {
+        timestamp: '2026-12-24T02:58:02Z',
+        type: 'event_msg',
+        payload: {
+          type: 'item_completed',
+          item: { type: 'CommandExecution', id: 'cmd-1', command: ['cmd', 'node --test'], exit_code: 0 },
+        },
+      },
+    ];
+
+    const { translator, state, snapshot } = foldCodexSteps(steps, 'parent-0179');
+    assert.equal(translator.contextWindow, 258400);
+    assert.equal(snapshot.session.model, 'gpt-6.3-astra');
+    assert.equal(snapshot.session.title, 'Run parallel review');
+    assert.equal(state.summary.userTurns, 1);
+    assert.equal(state.summary.lastAsk, 'Run parallel review');
+
+    assert.equal(snapshot.bots.length, 3);
+    const bA = snapshot.bots.find((b) => b.childSession === childA);
+    const bB = snapshot.bots.find((b) => b.childSession === childB);
+    const bC = snapshot.bots.find((b) => b.childSession === childC);
+    assert.equal(bA.role, 'Carver');
+    assert.equal(bA.status, 'done');
+    assert.match(bA.note, /Dose verified/);
+    assert.equal(bB.role, 'Bernoulli');
+    assert.equal(bB.status, 'failed');
+    assert.equal(bB.note, 'timeout');
+    assert.equal(bC.role, 'Lovelace');
+    assert.equal(bC.status, 'done');
+    assert.equal(bC.task, 'T3 verify QC rules');
+
+    assert.equal(snapshot.skills.used[0].skill, 'team-reviewer');
+    assert.ok(snapshot.tools.recent.some((t) => t.name === 'orchestra_skill_route' && t.ms === 72));
+    assert.ok(snapshot.tools.recent.some((t) => t.name === 'apply_patch' && t.summary === 'app.html'));
+    assert.ok(snapshot.tools.recent.some((t) => t.name === 'shell' && t.ok === true));
+  });
+
+  test('readCodexSessionMeta and resolveActiveCodexSession skip subagents and propagate workspace roots', () => {
+    const root = makeTempDir('codex-meta-');
+    try {
+      const sessionsDir = path.join(root, 'sessions', '2026', '12', '24');
+      fs.mkdirSync(sessionsDir, { recursive: true });
+      const parentId = '019e201e-4b3a-7443-b36f-5ed1d25ba0d6';
+      const otherId = '019f117c-e23c-7321-b94f-ff3e03f60669';
+      const childId = '01a2a5fa-c576-7760-a826-f837a00c1b66';
+      const projDir = path.join(root, 'proj-target');
+      const otherDir = path.join(root, 'proj-other');
+
+      const parentFile = path.join(sessionsDir, `rollout-2026-05-13T10-00-00-${parentId}.jsonl`);
+      const otherFile = path.join(sessionsDir, `rollout-2026-06-01T10-00-00-${otherId}.jsonl`);
+      const childFile = path.join(sessionsDir, `rollout-2026-12-24T10-00-00-${childId}.jsonl`);
+
+      fs.writeFileSync(parentFile, JSON.stringify({
+        type: 'session_meta',
+        payload: { id: parentId, cwd: projDir, model_provider: 'openai' },
+      }) + '\n');
+      fs.writeFileSync(otherFile, JSON.stringify({
+        type: 'session_meta',
+        payload: { id: otherId, cwd: otherDir, model_provider: 'openai' },
+      }) + '\n');
+      fs.writeFileSync(childFile, JSON.stringify({
+        type: 'session_meta',
+        payload: {
+          id: childId,
+          session_id: parentId,
+          parent_thread_id: parentId,
+          cwd: projDir,
+          thread_source: 'subagent',
+          agent_nickname: 'Lovelace',
+          agent_role: 'worker',
+          source: { subagent: { thread_spawn: { parent_thread_id: parentId, agent_nickname: 'Lovelace', agent_role: 'worker' } } },
+        },
+      }) + '\n');
+
+      const meta = readCodexSessionMeta(childFile);
+      assert.equal(meta.isSubagent, true);
+      assert.equal(meta.parentThreadId, parentId);
+      assert.equal(meta.agentNickname, 'Lovelace');
+      assert.equal(meta.agentRole, 'worker');
+
+      const nowMs = Date.now();
+      fs.utimesSync(otherFile, new Date(nowMs - 5000), new Date(nowMs - 5000));
+      fs.utimesSync(parentFile, new Date(nowMs - 120_000), new Date(nowMs - 120_000));
+      fs.utimesSync(childFile, new Date(nowMs - 1000), new Date(nowMs - 1000));
+
+      const env = { CODEX_SESSIONS_DIR: path.join(root, 'sessions') };
+      assert.equal(resolveActiveCodexSession({ env, projectDir: projDir, nowMs }), parentId);
+      assert.equal(resolveActiveCodexSession({ env, nowMs }), parentId);
     } finally {
       removeDir(root);
     }

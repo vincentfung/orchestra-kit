@@ -12,6 +12,7 @@ import { handleHookEvent } from '../lib/adapters/hook-bridge.mjs';
 export function parseBridgeArgs(argv = []) {
   let host = 'auto';
   let event = '';
+  let ensurePanel = false;
   const positional = [];
   for (let i = 0; i < argv.length; i += 1) {
     const a = String(argv[i] ?? '');
@@ -23,12 +24,14 @@ export function parseBridgeArgs(argv = []) {
       event = String(argv[++i]);
     } else if (a.startsWith('--event=')) {
       event = a.slice('--event='.length);
+    } else if (a === '--ensure-panel') {
+      ensurePanel = true;
     } else if (!a.startsWith('-')) {
       positional.push(a);
     }
   }
   if (!event && positional.length > 0) event = positional[0];
-  return { host, event };
+  return { host, event, ensurePanel };
 }
 
 async function readStdin(limit = 1024 * 1024) {
@@ -46,9 +49,9 @@ async function readStdin(limit = 1024 * 1024) {
 
 export async function main(argv = process.argv.slice(2), { stdinText = null, env = process.env } = {}) {
   try {
-    const { host, event } = parseBridgeArgs(argv);
+    const { host, event, ensurePanel } = parseBridgeArgs(argv);
     const raw = stdinText !== null ? stdinText : await readStdin();
-    const out = handleHookEvent({ host, event, stdinText: raw, env });
+    const out = handleHookEvent({ host, event, stdinText: raw, env, ensurePanel });
     return out && typeof out === 'object' ? out : {};
   } catch {
     return {};
