@@ -1,7 +1,7 @@
 # Orchestra Kit (Universal Edition) — Clean-Room Architecture & Dispatch Panel Design
 
 **Document Version**: `2026-12-24_V2.1-alpha.1`  
-**Package Version**: `2.1.0-alpha.1`  
+**Package Version**: `2.1.0`  
 **Author / Licensor**: `vincent` (`AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial`, see `../LICENSE`, `../COMMERCIAL-LICENSE.md`, and `../NOTICE`)
 
 ---

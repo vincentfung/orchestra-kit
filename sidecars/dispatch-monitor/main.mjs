@@ -17,7 +17,7 @@ const hostScope = (env.ORCHESTRA_KIT_HOST_SCOPE || 'antigravity').trim().toLower
 const panel = await startServer({
   port: Number.isInteger(port) && port > 0 && port < 65536 ? port : 0,
   token,
-  version: env.ORCHESTRA_KIT_PANEL_VERSION || '2.1.0-alpha.1',
+  version: env.ORCHESTRA_KIT_PANEL_VERSION || '2.1.0',
   hostScope,
   hub: createHub({ env, hostScope }),
   env,

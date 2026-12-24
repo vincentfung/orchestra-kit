@@ -197,7 +197,7 @@ describe('Zero-dep Stdio MCP Server (--host scoped)', () => {
       const init = await client.request(1, 'initialize', { protocolVersion: '2024-11-05', capabilities: {} });
       assert.equal(init.result.protocolVersion, '2024-11-05');
       assert.deepEqual(init.result.capabilities, { tools: {} });
-      assert.deepEqual(init.result.serverInfo, { name: 'orchestra-kit-mcp', version: '2.1.0-alpha.1' });
+      assert.deepEqual(init.result.serverInfo, { name: 'orchestra-kit-mcp', version: '2.1.0' });
 
       client.notify('notifications/initialized', {});
 

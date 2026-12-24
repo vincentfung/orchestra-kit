@@ -1,10 +1,10 @@
 # Orchestra Kit (Universal Edition) (`orchestra-kit`)
 
-[English](README.md) · **简体中文** · `v2.1.0-alpha.1` · Node.js 22+ · [开源许可](LICENSE) · [商业双授权](COMMERCIAL-LICENSE.md) · [多宿主维护 SOP](CONTRIBUTING.md)
+[English](README.md) · **简体中文** · `v2.1.0` · Node.js 22+ · [开源许可](LICENSE) · [商业双授权](COMMERCIAL-LICENSE.md) · [多宿主维护 SOP](CONTRIBUTING.md)
 
 **给 Antigravity / Codex / Zcode / DeepSeekHarness 组一支 AI 交响乐团。** 主会话当指挥，把需求拆成能单独验收的任务，为每项任务匹配技能，再让多个 Agent 分头执行。你可以在宿主隔离的 **Orchestra Dispatch** 面板里实时看到谁在改代码、哪条命令失败了、哪些项目约定能留给下次使用。
 
-> **历史 1.x 归档**：`v1.0.0`–`v1.3.0`（Antigravity 单宿主版）保留在 `release/1.x` 分支与 `v1.3.0` tag 下，沿用原 `MIT License with Commons Clause v1.0`。从 `v2.1.0-alpha.1` 起升级为 **Orchestra Kit (Universal Edition)**，采用 **`AGPL-3.0-only` + 第 7(b) 条署名条款 / 商业双授权**。
+> **历史 1.x 归档**：`v1.0.0`–`v1.3.0`（Antigravity 单宿主版）保留在 `release/1.x` 分支与 `v1.3.0` tag 下，沿用原 `MIT License with Commons Clause v1.0`。从 `v2.0.0-alpha.2` 起升级为 **Orchestra Kit (Universal Edition)**，采用 **`AGPL-3.0-only` + 第 7(b) 条署名条款 / 商业双授权**。
 
 <p align="center">
   <img src="docs/images/orchestra-architecture.jpg" width="32%" alt="Orchestra Kit 的主会话指挥多个 Agent 协作" />

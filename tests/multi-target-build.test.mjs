@@ -220,11 +220,11 @@ describe('multi-target compiler, verification, Cordis entry, and safe installer'
     const oldP = await ensureHostPanel({ hostScope: 'zcode', env: verEnv, reuse: false, version: '2.0.0-alpha.1' });
     let newP = null;
     try {
-      newP = await ensureHostPanel({ hostScope: 'zcode', env: verEnv, reuse: true, version: '2.1.0-alpha.1' });
+      newP = await ensureHostPanel({ hostScope: 'zcode', env: verEnv, reuse: true, version: '2.1.0' });
       assert.equal(newP.reused, false);
       assert.notEqual(newP.port, oldP.port);
       const hNew = await probeHealth(newP.port);
-      assert.equal(hNew.version, '2.1.0-alpha.1');
+      assert.equal(hNew.version, '2.1.0');
     } finally {
       if (newP) await newP.close();
       await oldP.close();
@@ -259,14 +259,14 @@ describe('multi-target compiler, verification, Cordis entry, and safe installer'
 
     const env = { ZCODE_HOME: fakeZHome, ORCHESTRA_KIT_HOME: path.join(tmp, 'fake-kit-home') };
     const res = installZcode(zcodeOut, { env, root: ROOT });
-    const expectedCache = path.join(fakeZHome, 'cli', 'plugins', 'cache', 'orchestra-kit-local', 'orchestra-kit', '2.1.0-alpha.1');
+    const expectedCache = path.join(fakeZHome, 'cli', 'plugins', 'cache', 'orchestra-kit-local', 'orchestra-kit', '2.1.0');
     assert.ok(res.syncedCaches.includes(expectedCache));
     assert.ok(fs.existsSync(path.join(expectedCache, '.zcode-plugin', 'plugin.json')));
     const reg = JSON.parse(fs.readFileSync(regPath, 'utf8'));
-    assert.equal(reg.plugins[0].version, '2.1.0-alpha.1');
+    assert.equal(reg.plugins[0].version, '2.1.0');
     assert.equal(reg.plugins[0].installPath, expectedCache);
     const mkt = JSON.parse(fs.readFileSync(mktJsonPath, 'utf8'));
-    assert.equal(mkt.plugins[0].version, '2.1.0-alpha.1');
+    assert.equal(mkt.plugins[0].version, '2.1.0');
     const cacheMcp = fs.readFileSync(path.join(expectedCache, '.mcp.json'), 'utf8');
     assert.ok(!cacheMcp.includes('${CLAUDE_PLUGIN_ROOT}'));
     assert.ok(cacheMcp.includes(expectedCache.replace(/\\/g, '/')));
@@ -293,11 +293,11 @@ describe('multi-target compiler, verification, Cordis entry, and safe installer'
 
     const env = { HOME: fakeHome, USERPROFILE: fakeHome, CODEX_HOME: fakeCodexHome, ORCHESTRA_KIT_HOME: path.join(tmp, 'fake-codex-kit-home') };
     const res = installCodex(codexOut, { env, skipMcp: true, root: ROOT });
-    const newCache = path.join(fakeCodexHome, 'plugins', 'cache', 'personal', 'orchestra-kit', '2.1.0-alpha.1');
+    const newCache = path.join(fakeCodexHome, 'plugins', 'cache', 'personal', 'orchestra-kit', '2.1.0');
     assert.ok(fs.existsSync(path.join(newCache, 'lib', 'mcp', 'server.mjs')));
     assert.equal(fs.existsSync(oldCache), false);
     assert.ok(res.prunedVersions.includes('2.0.0-alpha.1'));
     assert.ok(res.syncedSources.includes(localSrc));
-    assert.equal(JSON.parse(fs.readFileSync(path.join(localSrc, 'plugin.json'), 'utf8')).version, '2.1.0-alpha.1');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(localSrc, 'plugin.json'), 'utf8')).version, '2.1.0');
   });
 });

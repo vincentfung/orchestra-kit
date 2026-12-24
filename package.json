@@ -1,6 +1,6 @@
 {
   "name": "orchestra-kit",
-  "version": "2.1.0-alpha.1",
+  "version": "2.1.0",
   "private": true,
   "description": "Multi-host clean-room orchestration plugin: bot-team delegation, skill dispatcher, cross-agent shared memory, MCP server, and host-scoped live dispatch panel.",
   "license": "AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial",

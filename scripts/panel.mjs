@@ -210,7 +210,7 @@ export async function ensureHostPanel({
   autoOpen = false,
   verifyWaitMs = 0,
   opener = null,
-  version = env.ORCHESTRA_KIT_PANEL_VERSION || '2.1.0-alpha.1',
+  version = env.ORCHESTRA_KIT_PANEL_VERSION || '2.1.0',
 } = {}) {
   const scope = sanitizeId(String(hostScope || env.ORCHESTRA_KIT_HOST_SCOPE || 'agent').toLowerCase(), 'agent');
   const waitMs = Number.isFinite(Number(verifyWaitMs)) ? Math.max(0, Math.trunc(Number(verifyWaitMs))) : 0;
