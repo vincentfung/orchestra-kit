@@ -773,8 +773,8 @@ export function syncPush({ storeDir = null, env = process.env, message = '', tim
   }
 }
 
-export function syncNow({ storeDir = null, env = process.env, timeoutMs = 25_000 } = {}) {
-  const pullRes = syncPull({ storeDir, env, timeoutMs: Math.min(timeoutMs, 15_000) });
+export function syncNow({ storeDir = null, env = process.env, timeoutMs = 45_000 } = {}) {
+  const pullRes = syncPull({ storeDir, env, timeoutMs: Math.min(timeoutMs, 35_000) });
   if (!pullRes.ok && pullRes.skipped !== 'locked') {
     return pullRes;
   }
