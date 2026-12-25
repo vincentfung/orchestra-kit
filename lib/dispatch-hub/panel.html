@@ -421,7 +421,22 @@ html[data-theme] body {
 }
 .st-sync-btn:disabled { opacity: 0.55; cursor: default; }
 .st-sync-hint { width: 100%; font-size: 10.5px; color: var(--st-muted); overflow-wrap: anywhere; }
+.st-sync-hint[data-tone="err"] { color: var(--st-err); }
+.st-sync-hint[data-tone="ok"] { color: var(--st-ok); }
 .st-sync-form { width: 100%; display: flex; flex-direction: column; gap: 5px; margin-top: 3px; padding-top: 5px; border-top: 1px dashed var(--st-border); }
+.st-sync-form[data-locked="true"] .st-input:disabled,
+.st-sync-form[data-locked="true"] .st-select:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+  background: color-mix(in srgb, var(--st-muted) 10%, var(--st-bg));
+  color: var(--st-muted);
+  border-style: dashed;
+}
+.st-sync-form .st-input:disabled,
+.st-sync-form .st-select:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
 .st-sync-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .st-sync-actions .st-sync-btn { margin-left: 0; }
 .st-sync-btn[data-tone="accent"] {
@@ -623,9 +638,10 @@ html[data-theme] body {
       syncConflict: 'Conflict', syncBlocked: 'Secret blocked', syncLocal: 'Local only',
       syncUnconf: 'Not configured', syncError: 'Sync error', syncSetupHint: 'Run memory-sync setup to bind private repo',
       syncSetupBtn: 'Setup Sync', syncSetupCmd: 'gh auth login && node skills/team-memory/scripts/memory-sync.mjs setup --create-private --repo UniversalMemory-OrchestraKitCreated',
-      syncConfigBtn: 'Configure', syncUrlPlaceholder: 'https://github.com/<user>/UniversalMemory-OrchestraKitCreated.git',
+      syncConfigBtn: 'Configure Sync', syncUrlPlaceholder: 'https://github.com/<user>/UniversalMemory-OrchestraKitCreated.git',
       syncRolePrimary: 'primary (auto-promote)', syncRoleReplica: 'replica (sync only)',
       syncBindBtn: 'Bind & Sync', syncCreateBtn: 'Create Private Repo', syncLocalBtn: 'Local Only',
+      syncCancelBtn: 'Cancel', syncLockedHint: 'Bound & locked \u2014 click Configure Sync to edit',
       syncSaving: 'Saving\u2026', syncSavedOk: 'Connected & synced', syncUrlRequired: 'Enter a private GitHub repo URL first.',
       boardColView: 'Column view (left to right)', boardListView: 'List view (active expanded)',
       boardMoreSubs: 'Show {n} more', boardFewerSubs: 'Show fewer',
@@ -675,9 +691,10 @@ html[data-theme] body {
       syncConflict: '\u5b58\u5728\u51b2\u7a81', syncBlocked: '\u5bc6\u94a5\u62e6\u622a', syncLocal: '\u4ec5\u672c\u5730',
       syncUnconf: '\u672a\u914d\u7f6e', syncError: '\u540c\u6b65\u5f02\u5e38', syncSetupHint: '\u53ef\u901a\u8fc7 memory-sync setup \u7ed1\u5b9a\u79c1\u6709\u4ed3',
       syncSetupBtn: '\u914d\u7f6e\u540c\u6b65', syncSetupCmd: 'gh auth login && node skills/team-memory/scripts/memory-sync.mjs setup --create-private --repo UniversalMemory-OrchestraKitCreated',
-      syncConfigBtn: '\u914d\u7f6e', syncUrlPlaceholder: 'https://github.com/<user>/UniversalMemory-OrchestraKitCreated.git',
+      syncConfigBtn: '\u914d\u7f6e\u540c\u6b65', syncUrlPlaceholder: 'https://github.com/<user>/UniversalMemory-OrchestraKitCreated.git',
       syncRolePrimary: '\u4e3b\u673a primary\uff08\u81ea\u52a8\u664b\u5347\uff09', syncRoleReplica: '\u526f\u673a replica\uff08\u4ec5\u540c\u6b65\uff09',
       syncBindBtn: '\u7ed1\u5b9a\u5e76\u540c\u6b65', syncCreateBtn: '\u4e00\u952e\u5efa\u79c1\u6709\u4ed3', syncLocalBtn: '\u5207\u56de\u4ec5\u672c\u5730',
+      syncCancelBtn: '\u53d6\u6d88', syncLockedHint: '\u5df2\u7ed1\u5b9a\u5e76\u9501\u5b9a\uff0c\u70b9\u51fb\u300c\u914d\u7f6e\u540c\u6b65\u300d\u91cd\u65b0\u7f16\u8f91',
       syncSaving: '\u914d\u7f6e\u4e2d\u2026', syncSavedOk: '\u5df2\u7ed1\u5b9a\u5e76\u5b8c\u6210\u540c\u6b65', syncUrlRequired: '\u8bf7\u5148\u586b\u5199 GitHub \u79c1\u6709\u4ed3\u5e93\u5730\u5740\u3002',
       boardColView: '\u5217\u5f0f\u89c6\u56fe\uff08\u4ece\u5de6\u5230\u53f3\uff09', boardListView: '\u5217\u8868\u89c6\u56fe\uff08\u4ec5\u5c55\u5f00\u8fdb\u884c\u4e2d\uff09',
       boardMoreSubs: '\u5c55\u5f00\u5176\u4f59 {n} \u9879', boardFewerSubs: '\u6536\u8d77\u591a\u4f59\u9879',
@@ -694,7 +711,7 @@ html[data-theme] body {
     'aria-hidden': 1, 'aria-label': 1, 'role': 1, 'data-icon': 1,
     'data-kind': 1, 'data-zero': 1, 'data-cat': 1, 'data-warn-icon': 1, 'data-fallback': 1,
     'data-theme': 1, 'data-theme-source': 1, 'data-sync-state': 1, 'data-attribution': 1,
-    'data-task-id': 1, 'data-board-layout': 1
+    'data-task-id': 1, 'data-board-layout': 1, 'data-locked': 1
   };
   var BOARD_LAYOUT_KEY = 'orchestra-kit.boardLayout';
   var boardLayout = (function () {
@@ -946,7 +963,7 @@ html[data-theme] body {
   var memState = {
     tab: 'session', subTab: 'summary', type: 'all', q: '', onlySession: false, expandedId: '',
     loading: false, error: '', loadedKey: '', overview: null, items: {}, itemLoading: '',
-    aiBusy: false, aiNote: '', syncBusy: false, syncNote: '', openSyncSetup: false, autoTriggeredKey: '', openGuidance: false, openProfile: false, openPromoteDetails: false
+    aiBusy: false, aiNote: '', syncBusy: false, syncNote: '', syncNoteTone: '', openSyncSetup: false, syncEditing: false, autoTriggeredKey: '', openGuidance: false, openProfile: false, openPromoteDetails: false
   };
   var memTimer = null;
   var selected = '';
@@ -960,11 +977,15 @@ html[data-theme] body {
   var memCountEl = el('span', { 'class': 'st-count' });
   var memSyncEl = el('div', { 'class': 'st-sync-strip' });
   var syncUrlDirty = false;
+  var syncRoleDirty = false;
   var memSyncUrlEl = el('input', {
     'class': 'st-input', type: 'url', placeholder: t('syncUrlPlaceholder'),
     oninput: function () { syncUrlDirty = true; }
   });
-  var memSyncRoleEl = el('select', { 'class': 'st-select' },
+  var memSyncRoleEl = el('select', {
+    'class': 'st-select',
+    onchange: function () { syncRoleDirty = true; }
+  },
     el('option', { value: 'primary', text: t('syncRolePrimary') }),
     el('option', { value: 'replica', text: t('syncRoleReplica') }));
   var memTabsEl = el('div', { 'class': 'st-tabs' });
@@ -1446,6 +1467,7 @@ html[data-theme] body {
     if (memState.syncBusy) return;
     memState.syncBusy = true;
     memState.syncNote = '';
+    memState.syncNoteTone = '';
     renderMemorySyncStrip();
     var h = headers();
     h['Content-Type'] = 'application/json';
@@ -1460,19 +1482,39 @@ html[data-theme] body {
         if (res.data && res.data.status && memState.overview) memState.overview.sync = res.data.status;
         if (!res.ok || (res.data && res.data.ok === false)) {
           memState.syncNote = (res.data && (res.data.blocked === 'secret' ? t('syncBlocked') : (res.data.error || t('syncError')))) || t('syncError');
+          memState.syncNoteTone = 'err';
+          if (payload.action === 'setup') {
+            memState.openSyncSetup = true;
+            memState.syncEditing = true;
+          }
         } else if (payload.action === 'setup' && !payload.localOnly && res.data && res.data.mode === 'github') {
           syncUrlDirty = false;
+          syncRoleDirty = false;
+          memState.syncEditing = false;
           memState.openSyncSetup = false;
           memState.syncNote = t('syncSavedOk');
+          memState.syncNoteTone = 'ok';
         } else if (payload.action === 'setup' && payload.localOnly) {
           syncUrlDirty = false;
+          syncRoleDirty = false;
+          memState.syncEditing = false;
           memState.openSyncSetup = false;
+          memState.syncNote = '';
+          memState.syncNoteTone = '';
+        } else if (payload.action === 'sync') {
+          memState.syncNote = '';
+          memState.syncNoteTone = 'ok';
         }
         loadMemoryOverview(false);
       })
       .catch(function (err) {
         memState.syncBusy = false;
         memState.syncNote = String((err && err.message) || t('syncError'));
+        memState.syncNoteTone = 'err';
+        if (payload.action === 'setup') {
+          memState.openSyncSetup = true;
+          memState.syncEditing = true;
+        }
         renderMemorySyncStrip();
       });
   }
@@ -1494,51 +1536,83 @@ html[data-theme] body {
     else if (state === 'local-only') { label = t('syncLocal'); tone = null; }
     else if (state === 'error') { label = t('syncError'); tone = 'err'; }
     memSyncEl.setAttribute('data-sync-state', state);
+    var isBound = sync.mode === 'github';
     var kids = [
       el('span', { 'class': 'st-chip', 'data-tone': tone, text: label }),
       el('span', { text: (sync.repoName || 'UniversalMemory-OrchestraKitCreated').slice(0, 18) + (sync.repoName && sync.repoName.length > 18 ? '\u2026' : '') })
     ];
     if (sync.deviceId) kids.push(el('span', { 'class': 'st-chip', text: sync.deviceId }));
-    if (sync.syncRole && sync.mode === 'github') kids.push(el('span', { 'class': 'st-chip', text: sync.syncRole }));
+    if (sync.syncRole && isBound) kids.push(el('span', { 'class': 'st-chip', text: sync.syncRole }));
     if (sync.lastSyncAt) kids.push(el('span', { text: dur(Math.max(0, Date.now() - Date.parse(sync.lastSyncAt))) + ' ago' }));
-    if (sync.mode === 'github') {
+    if (isBound) {
       kids.push(el('button', {
         'class': 'st-sync-btn', type: 'button', disabled: memState.syncBusy,
         onclick: triggerMemorySync, text: memState.syncBusy ? t('syncBusy') : t('syncNow')
       }));
       kids.push(el('button', {
-        'class': 'st-sync-btn', type: 'button', 'aria-expanded': memState.openSyncSetup ? 'true' : 'false',
-        onclick: function () { memState.openSyncSetup = !memState.openSyncSetup; renderMemorySyncStrip(); },
+        'class': 'st-sync-btn', type: 'button', disabled: memState.syncBusy,
+        'aria-expanded': memState.syncEditing ? 'true' : 'false',
+        onclick: function () {
+          memState.syncEditing = !memState.syncEditing;
+          if (memState.syncEditing) {
+            memState.syncNote = '';
+            memState.syncNoteTone = '';
+          } else {
+            syncUrlDirty = false;
+            syncRoleDirty = false;
+          }
+          renderMemorySyncStrip();
+        },
         text: t('syncConfigBtn')
       }));
     } else {
       kids.push(el('button', {
-        'class': 'st-sync-btn', type: 'button', 'aria-expanded': memState.openSyncSetup ? 'true' : 'false',
-        onclick: function () { memState.openSyncSetup = !memState.openSyncSetup; renderMemorySyncStrip(); },
+        'class': 'st-sync-btn', type: 'button', disabled: memState.syncBusy,
+        'aria-expanded': memState.openSyncSetup ? 'true' : 'false',
+        onclick: function () {
+          memState.openSyncSetup = !memState.openSyncSetup;
+          memState.syncEditing = memState.openSyncSetup;
+          if (memState.openSyncSetup) {
+            memState.syncNote = '';
+            memState.syncNoteTone = '';
+          } else {
+            syncUrlDirty = false;
+            syncRoleDirty = false;
+          }
+          renderMemorySyncStrip();
+        },
         text: t('syncSetupBtn')
       }));
     }
-    var hint = memState.syncNote || (sync.mode === 'github' ? sync.lastError : (t('syncSetupHint') + ' (' + (sync.repoName || 'UniversalMemory-OrchestraKitCreated') + ')'));
-    if (hint) kids.push(el('div', { 'class': 'st-sync-hint', text: hint }));
-    if (memState.openSyncSetup) {
-      if (!syncUrlDirty && sync.remoteUrl && memSyncUrlEl.value !== sync.remoteUrl) {
-        memSyncUrlEl.value = sync.remoteUrl;
+    var hint = memState.syncNote || (isBound ? (sync.lastError || (!memState.syncEditing ? t('syncLockedHint') : '')) : (t('syncSetupHint') + ' (' + (sync.repoName || 'UniversalMemory-OrchestraKitCreated') + ')'));
+    var hintTone = memState.syncNoteTone || (isBound && sync.lastError ? 'err' : '');
+    if (hint) kids.push(el('div', { 'class': 'st-sync-hint', 'data-tone': hintTone || null, text: hint }));
+    var showForm = isBound || memState.openSyncSetup;
+    if (showForm) {
+      var locked = isBound && !memState.syncEditing;
+      if (locked) {
+        memSyncUrlEl.value = sync.remoteUrl || '';
+        memSyncRoleEl.value = sync.syncRole || 'primary';
+      } else {
+        if (!syncUrlDirty && sync.remoteUrl && memSyncUrlEl.value !== sync.remoteUrl) {
+          memSyncUrlEl.value = sync.remoteUrl;
+        }
+        if (!syncRoleDirty && sync.syncRole && memSyncRoleEl.value !== sync.syncRole) {
+          memSyncRoleEl.value = sync.syncRole;
+        }
       }
-      if (sync.syncRole && memSyncRoleEl.value !== sync.syncRole) {
-        memSyncRoleEl.value = sync.syncRole;
-      }
-      memSyncUrlEl.disabled = memState.syncBusy;
-      memSyncRoleEl.disabled = memState.syncBusy;
-      var formKids = [
-        memSyncUrlEl,
-        memSyncRoleEl,
-        el('div', { 'class': 'st-sync-actions' },
+      memSyncUrlEl.disabled = locked || memState.syncBusy;
+      memSyncRoleEl.disabled = locked || memState.syncBusy;
+      var formKids = [memSyncUrlEl, memSyncRoleEl];
+      if (!locked) {
+        formKids.push(el('div', { 'class': 'st-sync-actions' },
           el('button', {
             'class': 'st-sync-btn', 'data-tone': 'accent', type: 'button', disabled: memState.syncBusy,
             onclick: function () {
               var u = String(memSyncUrlEl.value || '').trim();
               if (!u) {
                 memState.syncNote = t('syncUrlRequired');
+                memState.syncNoteTone = 'err';
                 renderMemorySyncStrip();
                 return;
               }
@@ -1558,17 +1632,30 @@ html[data-theme] body {
             },
             text: t('syncCreateBtn')
           }),
-          sync.mode === 'github'
+          isBound
             ? el('button', {
                 'class': 'st-sync-btn', type: 'button', disabled: memState.syncBusy,
                 onclick: function () { callMemorySyncApi({ action: 'setup', localOnly: true }); },
                 text: t('syncLocalBtn')
               })
-            : null)
-      ];
-      kids.push(el('div', { 'class': 'st-sync-form' }, formKids));
+            : null,
+          el('button', {
+            'class': 'st-sync-btn', type: 'button', disabled: memState.syncBusy,
+            onclick: function () {
+              syncUrlDirty = false;
+              syncRoleDirty = false;
+              memState.syncEditing = false;
+              memState.openSyncSetup = false;
+              memState.syncNote = '';
+              memState.syncNoteTone = '';
+              renderMemorySyncStrip();
+            },
+            text: t('syncCancelBtn')
+          })));
+      }
+      kids.push(el('div', { 'class': 'st-sync-form', 'data-locked': locked ? 'true' : 'false' }, formKids));
     }
-    var hadUrlFocus = document.activeElement === memSyncUrlEl;
+    var hadUrlFocus = !memSyncUrlEl.disabled && document.activeElement === memSyncUrlEl;
     memSyncEl.replaceChildren.apply(memSyncEl, kids);
     if (hadUrlFocus && memSyncUrlEl.isConnected) memSyncUrlEl.focus();
   }

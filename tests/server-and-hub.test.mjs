@@ -394,6 +394,22 @@ describe('dispatch hub HTTP and SSE server', () => {
 
       const missRes = await fetch(`${panel.origin}/api/memory/item?id=${encodeURIComponent('user/missing.md')}&token=${encodeURIComponent(panel.token)}`);
       assert.equal(missRes.status, 404);
+
+      // POST /api/memory/sync setup propagates initialSync failure instead of returning false ok: true
+      const badSyncRes = await fetch(`${panel.origin}/api/memory/sync`, {
+        method: 'POST',
+        headers: { 'x-sidecar-token': panel.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'setup',
+          remoteUrl: path.join(tmp, 'nonexistent-bare-remote.git'),
+          syncRole: 'primary',
+        }),
+      });
+      assert.equal(badSyncRes.status, 400);
+      const badSyncJson = await badSyncRes.json();
+      assert.equal(badSyncJson.ok, false);
+      assert.ok(badSyncJson.error);
+      assert.equal(badSyncJson.initialSync?.ok, false);
     } finally {
       await panel.close();
     }

@@ -11,6 +11,7 @@ import {
   hashMemoryContent,
   listConflictFiles,
   loadPromotedHashes,
+  normalizeRemoteUrl,
   recordPromotedHash,
   setupSync,
   syncNow,
@@ -255,5 +256,57 @@ describe('UniversalMemory-OrchestraKitCreated multi-directional sync engine', ()
     assert.equal(adoptRes.ok, true);
     assert.equal(adoptRes.adoptedExisting, true);
     assert.ok(fs.existsSync(path.join(cloudExisting.storeDir, 'project', 'project_cloud-shared.md')));
+  });
+
+  test('normalizeRemoteUrl appends .git, verifyPrivateRemote supports git-probe fallback, and failed setupSync preserves existing binding', () => {
+    assert.equal(
+      normalizeRemoteUrl('https://github.com/octocat/UniversalMemory-OrchestraKitCreated/'),
+      'https://github.com/octocat/UniversalMemory-OrchestraKitCreated.git',
+    );
+    assert.equal(
+      normalizeRemoteUrl('https://user:secret@github.com/octocat/UniversalMemory-OrchestraKitCreated'),
+      'https://github.com/octocat/UniversalMemory-OrchestraKitCreated.git',
+    );
+
+    // git-probe rejects publicly readable repo
+    const pubProbe = verifyPrivateRemote('https://github.com/octocat/public-mem', {
+      gitProbe: () => ({ anonOk: true, authOk: true }),
+    });
+    assert.equal(pubProbe.ok, false);
+    assert.equal(pubProbe.reason, 'public-repo-rejected');
+
+    // git-probe accepts repo blocked anonymously but reachable with auth
+    const privProbe = verifyPrivateRemote('https://github.com/octocat/private-mem', {
+      gitProbe: () => ({ anonOk: false, authOk: true }),
+    });
+    assert.equal(privProbe.ok, true);
+    assert.equal(privProbe.isPrivate, true);
+    assert.equal(privProbe.via, 'git-probe');
+
+    // git-probe reports unreachable when neither succeeds
+    const deadProbe = verifyPrivateRemote('https://github.com/octocat/missing-mem', {
+      gitProbe: () => ({ anonOk: false, authOk: false, error: 'repository not found' }),
+    });
+    assert.equal(deadProbe.ok, false);
+    assert.equal(deadProbe.reason, 'remote-unreachable');
+    assert.match(deadProbe.error, /repository not found/);
+
+    // Failed createPrivate when gh is unavailable MUST preserve existing github binding
+    const bare = initBareRemote('preserve-bind');
+    const dev = makeDeviceEnv('preserve', 'win-pres-8888');
+    const bound = setupSync({ storeDir: dev.storeDir, env: dev.env, remoteUrl: bare, syncRole: 'primary' });
+    assert.equal(bound.ok, true);
+    assert.equal(bound.mode, 'github');
+
+    const failedCreate = setupSync({
+      storeDir: dev.storeDir,
+      env: dev.env,
+      createPrivate: true,
+      ghCheck: () => false,
+    });
+    assert.equal(failedCreate.ok, false);
+    assert.equal(failedCreate.reason, 'gh-unavailable');
+    assert.equal(failedCreate.status.mode, 'github');
+    assert.equal(failedCreate.status.remoteUrl, bare);
   });
 });

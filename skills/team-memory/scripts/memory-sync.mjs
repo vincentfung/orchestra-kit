@@ -244,8 +244,63 @@ export function withGitAskPass(token, fn, env = process.env) {
   }
 }
 
+export function resolveBinary(name, env = process.env) {
+  const dirs = String(env.PATH || env.Path || '').split(path.delimiter).filter(Boolean);
+  const isWin = process.platform === 'win32';
+  const exts = isWin
+    ? [...String(env.PATHEXT || '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean), '']
+    : [''];
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      const candidate = path.join(dir, `${name}${ext}`);
+      try {
+        if (fs.statSync(candidate).isFile()) return candidate;
+      } catch {
+        // continue searching
+      }
+    }
+  }
+  const fallbacks = isWin
+    ? (name === 'gh'
+        ? [
+            'C:\\Program Files\\GitHub CLI\\gh.exe',
+            'C:\\Program Files (x86)\\GitHub CLI\\gh.exe',
+            env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'Programs', 'GitHub CLI', 'gh.exe') : '',
+          ]
+        : name === 'git'
+          ? [
+              'C:\\Program Files\\Git\\cmd\\git.exe',
+              'C:\\Program Files\\Git\\bin\\git.exe',
+              'C:\\Program Files (x86)\\Git\\cmd\\git.exe',
+            ]
+          : [])
+    : (name === 'gh'
+        ? ['/opt/homebrew/bin/gh', '/usr/local/bin/gh', '/usr/bin/gh']
+        : name === 'git'
+          ? ['/opt/homebrew/bin/git', '/usr/local/bin/git', '/usr/bin/git']
+          : []);
+  for (const candidate of fallbacks) {
+    if (!candidate) continue;
+    try {
+      if (fs.statSync(candidate).isFile()) return candidate;
+    } catch {
+      // continue searching
+    }
+  }
+  return name;
+}
+
+export function normalizeRemoteUrl(remoteUrl) {
+  const clean = stripUrlCredentials(remoteUrl).trim();
+  if (!clean) return '';
+  const ghHttps = /^(https?:\/\/github\.com\/[^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i.exec(clean);
+  if (ghHttps) return `${ghHttps[1]}.git`;
+  return clean;
+}
+
 function runGit(args, { cwd, env = process.env, timeoutMs = 45_000 } = {}) {
-  const res = spawnSync('git', args, {
+  const gitBin = resolveBinary('git', env);
+  const res = spawnSync(gitBin, args, {
     cwd,
     env: { ...env, GIT_TERMINAL_PROMPT: '0' },
     encoding: 'utf8',
@@ -280,7 +335,8 @@ function isLocalRemote(remoteUrl) {
 }
 
 export function checkGhAvailable(env = process.env) {
-  const res = spawnSync('gh', ['auth', 'status'], {
+  const ghBin = resolveBinary('gh', env);
+  const res = spawnSync(ghBin, ['auth', 'status'], {
     env,
     encoding: 'utf8',
     timeout: 20_000,
@@ -293,8 +349,9 @@ export function verifyPrivateRemote(remoteUrl, {
   env = process.env,
   allowPublic = false,
   checkRunner = null,
+  gitProbe = null,
 } = {}) {
-  const clean = stripUrlCredentials(remoteUrl);
+  const clean = normalizeRemoteUrl(remoteUrl);
   if (!clean) return { ok: false, reason: 'missing-remote' };
   if (isLocalRemote(clean)) {
     return { ok: true, isPrivate: true, kind: 'local', remoteUrl: clean };
@@ -313,7 +370,25 @@ export function verifyPrivateRemote(remoteUrl, {
     }
     return { ok: true, isPrivate: Boolean(res?.isPrivate), kind: 'github', slug, remoteUrl: clean };
   }
-  const ghRes = spawnSync('gh', ['repo', 'view', slug, '--json', 'isPrivate'], {
+  if (typeof gitProbe === 'function') {
+    const probed = gitProbe(clean, slug);
+    if (probed?.anonOk === true) {
+      return { ok: false, isPrivate: false, slug, reason: 'public-repo-rejected', remoteUrl: clean };
+    }
+    if (probed?.authOk === true) {
+      return { ok: true, isPrivate: true, kind: 'github', slug, via: 'git-probe', remoteUrl: clean };
+    }
+    return {
+      ok: false,
+      isPrivate: null,
+      slug,
+      reason: 'remote-unreachable',
+      error: String(probed?.error || 'cannot reach remote repository').trim(),
+      remoteUrl: clean,
+    };
+  }
+  const ghBin = resolveBinary('gh', env);
+  const ghRes = spawnSync(ghBin, ['repo', 'view', slug, '--json', 'isPrivate'], {
     env,
     encoding: 'utf8',
     timeout: 25_000,
@@ -329,14 +404,40 @@ export function verifyPrivateRemote(remoteUrl, {
         return { ok: true, isPrivate: true, kind: 'github', slug, remoteUrl: clean };
       }
     } catch {
-      // fall through
+      // fall through to git probe
     }
+  }
+  // Tier 2 fallback when gh CLI is unavailable/timed out: probe via git ls-remote
+  const gitBin = resolveBinary('git', env);
+  const httpsProbeUrl = `https://github.com/${slug}.git`;
+  const anonEnv = {
+    ...env,
+    GIT_TERMINAL_PROMPT: '0',
+    GCM_INTERACTIVE: 'never',
+    GIT_ASKPASS: '',
+  };
+  const anonRes = spawnSync(
+    gitBin,
+    ['-c', 'credential.helper=', '-c', 'credential.interactive=never', 'ls-remote', httpsProbeUrl],
+    { env: anonEnv, encoding: 'utf8', timeout: 20_000, windowsHide: true },
+  );
+  if (anonRes.status === 0) {
+    return { ok: false, isPrivate: false, slug, reason: 'public-repo-rejected', remoteUrl: clean };
+  }
+  const authRes = withGitAskPass(env.SHARED_MEMORY_GIT_TOKEN || '', (gitEnv) => spawnSync(
+    gitBin,
+    ['ls-remote', clean],
+    { env: gitEnv, encoding: 'utf8', timeout: 25_000, windowsHide: true },
+  ), env);
+  if (authRes.status === 0) {
+    return { ok: true, isPrivate: true, kind: 'github', slug, via: 'git-probe', remoteUrl: clean };
   }
   return {
     ok: false,
     isPrivate: null,
     slug,
-    reason: 'privacy-unverified',
+    reason: 'remote-unreachable',
+    error: String(authRes.stderr || authRes.error?.message || ghRes.stderr || ghRes.error?.message || 'cannot reach remote repository').trim(),
     remoteUrl: clean,
   };
 }
@@ -799,6 +900,7 @@ export function setupSync({
   branch = 'main',
   allowPublic = false,
   privacyChecker = null,
+  ghCheck = null,
 } = {}) {
   const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
   const existing = loadSyncConfig(env).config;
@@ -821,37 +923,34 @@ export function setupSync({
     return { ok: true, mode: 'local-only', status: getSyncStatus({ storeDir: sDir, env }) };
   }
 
-  let resolvedRemote = stripUrlCredentials(remoteUrl);
+  let resolvedRemote = normalizeRemoteUrl(remoteUrl);
+  const ghBin = resolveBinary('gh', env);
   if (!resolvedRemote && createPrivate) {
-    if (!checkGhAvailable(env)) {
-      saveSyncConfig({
-        ...existing,
-        mode: 'local-only',
-        repoName: repoName || DEFAULT_SYNC_REPO,
-        remoteUrl: '',
-        branch: branch || 'main',
-        deviceId,
-        syncRole: safeRole,
-        lastStatus: 'local-only',
-        lastError: 'gh CLI unavailable or not authenticated',
-      }, env);
+    const isGhReady = typeof ghCheck === 'function' ? Boolean(ghCheck(env)) : checkGhAvailable(env);
+    if (!isGhReady) {
       return {
-        ok: true,
-        mode: 'local-only',
-        fallbackReason: 'gh-unavailable',
+        ok: false,
+        mode: existing.mode || 'local-only',
+        reason: 'gh-unavailable',
+        error: 'gh CLI unavailable or not authenticated — paste a private repo URL directly or run gh auth login',
         status: getSyncStatus({ storeDir: sDir, env }),
       };
     }
-    const createRes = spawnSync('gh', ['repo', 'create', repoName || DEFAULT_SYNC_REPO, '--private'], {
+    const createRes = spawnSync(ghBin, ['repo', 'create', repoName || DEFAULT_SYNC_REPO, '--private'], {
       env,
       encoding: 'utf8',
       timeout: 30_000,
       windowsHide: true,
     });
     if (createRes.status !== 0 && !/already exists/i.test(createRes.stderr)) {
-      return { ok: false, error: (createRes.stderr || 'failed to create private repo').trim() };
+      return {
+        ok: false,
+        mode: existing.mode || 'local-only',
+        error: (createRes.stderr || 'failed to create private repo').trim(),
+        status: getSyncStatus({ storeDir: sDir, env }),
+      };
     }
-    const viewRes = spawnSync('gh', ['repo', 'view', repoName || DEFAULT_SYNC_REPO, '--json', 'url,isPrivate'], {
+    const viewRes = spawnSync(ghBin, ['repo', 'view', repoName || DEFAULT_SYNC_REPO, '--json', 'url,isPrivate'], {
       env,
       encoding: 'utf8',
       timeout: 25_000,
@@ -861,9 +960,15 @@ export function setupSync({
       try {
         const info = JSON.parse(String(viewRes.stdout || '{}'));
         if (info.isPrivate === false && !allowPublic) {
-          return { ok: false, error: 'refusing to bind public repository', reason: 'public-repo-rejected' };
+          return {
+            ok: false,
+            mode: existing.mode || 'local-only',
+            error: 'refusing to bind public repository',
+            reason: 'public-repo-rejected',
+            status: getSyncStatus({ storeDir: sDir, env }),
+          };
         }
-        if (info.url) resolvedRemote = `${info.url.replace(/\/+$/, '')}.git`;
+        if (info.url) resolvedRemote = normalizeRemoteUrl(`${info.url.replace(/\/+$/, '')}.git`);
       } catch {
         // fall through
       }
@@ -871,7 +976,12 @@ export function setupSync({
   }
 
   if (!resolvedRemote) {
-    return { ok: false, error: 'remoteUrl is required (or pass createPrivate / localOnly)' };
+    return {
+      ok: false,
+      mode: existing.mode || 'local-only',
+      error: 'remoteUrl is required (or pass createPrivate / localOnly)',
+      status: getSyncStatus({ storeDir: sDir, env }),
+    };
   }
 
   const privacy = verifyPrivateRemote(resolvedRemote, {
@@ -880,14 +990,25 @@ export function setupSync({
     checkRunner: privacyChecker,
   });
   if (!privacy.ok) {
-    return { ok: false, error: `remote rejected: ${privacy.reason}`, reason: privacy.reason };
+    return {
+      ok: false,
+      mode: existing.mode || 'local-only',
+      error: privacy.error || `remote rejected: ${privacy.reason}`,
+      reason: privacy.reason,
+      status: getSyncStatus({ storeDir: sDir, env }),
+    };
   }
+
+  const urlSlug = parseGitHubRepoSlug(resolvedRemote);
+  const resolvedRepoName = urlSlug
+    ? urlSlug.split('/')[1]
+    : (repoName || path.basename(resolvedRemote, '.git') || DEFAULT_SYNC_REPO);
 
   ensureLocalRepo(sDir, resolvedRemote, branch || 'main', env);
   saveSyncConfig({
     ...existing,
     mode: 'github',
-    repoName: repoName || DEFAULT_SYNC_REPO,
+    repoName: resolvedRepoName,
     remoteUrl: resolvedRemote,
     branch: branch || 'main',
     deviceId,
@@ -908,9 +1029,10 @@ export function bootstrapCloudMemory({
   syncRole = 'replica',
   allowPublic = false,
   privacyChecker = null,
+  ghCheck = null,
 } = {}) {
   const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
-  const cleanRemote = stripUrlCredentials(remoteUrl);
+  const cleanRemote = normalizeRemoteUrl(remoteUrl);
   if (!cleanRemote) {
     return { ok: false, error: 'SHARED_MEMORY_REMOTE (or --remote) is required' };
   }
@@ -957,8 +1079,9 @@ export function bootstrapCloudMemory({
   }
 
   fs.mkdirSync(path.dirname(sDir), { recursive: true });
+  const gitBin = resolveBinary('git', env);
   const cloneRes = withGitAskPass(token, (gitEnv) => spawnSync(
-    'git',
+    gitBin,
     ['clone', '--depth', '50', '--branch', branch, cleanRemote, sDir],
     { env: gitEnv, encoding: 'utf8', timeout: 30_000, windowsHide: true },
   ), env);
