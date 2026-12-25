@@ -298,22 +298,51 @@ export function normalizeRemoteUrl(remoteUrl) {
   return clean;
 }
 
-function runGit(args, { cwd, env = process.env, timeoutMs = 45_000 } = {}) {
+const TRANSIENT_NET_RE = /ETIMEDOUT|timed out|schannel|SSL\/TLS|Connection reset|Failed to connect|Could not resolve|low speed limit|RPC failed/i;
+
+function formatGitError(res, timeoutMs = 60_000, fallback = 'git command failed') {
+  if (res?.timedOut || res?.signal === 'SIGTERM' || /ETIMEDOUT|timed out/i.test(String(res?.error || ''))) {
+    return `Git network operation timed out after ${Math.round(timeoutMs / 1000)}s — check GitHub network/proxy and retry`;
+  }
+  return String(res?.stderr || res?.error || fallback).trim() || fallback;
+}
+
+function runGit(args, { cwd, env = process.env, timeoutMs = 60_000 } = {}) {
   const gitBin = resolveBinary('git', env);
   const res = spawnSync(gitBin, args, {
     cwd,
-    env: { ...env, GIT_TERMINAL_PROMPT: '0' },
+    env: { ...env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' },
     encoding: 'utf8',
     timeout: timeoutMs,
     windowsHide: true,
   });
+  const errMsg = res.error?.message || '';
+  const timedOut = res.error?.code === 'ETIMEDOUT' || res.signal === 'SIGTERM' || /ETIMEDOUT/i.test(errMsg);
   return {
     ok: res.status === 0,
     status: res.status ?? 1,
+    signal: res.signal || '',
+    timedOut,
     stdout: String(res.stdout || ''),
     stderr: String(res.stderr || ''),
-    error: res.error?.message || '',
+    error: errMsg,
   };
+}
+
+function runGitNetwork(args, { cwd, env = process.env, timeoutMs = 60_000, remoteUrl = '' } = {}) {
+  const netArgs = remoteUrl && !isLocalRemote(remoteUrl)
+    ? ['-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=25', ...args]
+    : args;
+  let res = runGit(netArgs, { cwd, env, timeoutMs });
+  if (!res.ok && (res.timedOut || TRANSIENT_NET_RE.test(`${res.stderr} ${res.error}`))) {
+    res = runGit(netArgs, { cwd, env, timeoutMs });
+  }
+  return res;
+}
+
+function resolveNetTimeoutMs(env, fallback) {
+  const raw = Number(env?.ORCHESTRA_MEMORY_SYNC_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw >= 1000 ? Math.min(Math.trunc(raw), 180_000) : fallback;
 }
 
 function parseGitHubRepoSlug(remoteUrl) {
@@ -655,7 +684,8 @@ function ensureLocalRepo(storeDir, remoteUrl, branch, env) {
   }
 }
 
-export function syncPull({ storeDir = null, env = process.env, timeoutMs = 30_000 } = {}) {
+export function syncPull({ storeDir = null, env = process.env, timeoutMs = 60_000 } = {}) {
+  const effTimeoutMs = resolveNetTimeoutMs(env, timeoutMs);
   const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
   const loaded = loadSyncConfig(env);
   const cfg = loaded.config;
@@ -669,13 +699,18 @@ export function syncPull({ storeDir = null, env = process.env, timeoutMs = 30_00
     ensureLocalRepo(sDir, cfg.remoteUrl, cfg.branch, env);
     const token = env.SHARED_MEMORY_GIT_TOKEN || '';
     const result = withGitAskPass(token, (gitEnv) => {
-      const fetch = runGit(['fetch', 'origin', cfg.branch], { cwd: sDir, env: gitEnv, timeoutMs });
+      const fetch = runGitNetwork(['fetch', 'origin', cfg.branch], {
+        cwd: sDir,
+        env: gitEnv,
+        timeoutMs: effTimeoutMs,
+        remoteUrl: cfg.remoteUrl,
+      });
       if (!fetch.ok) {
         // Remote branch may be empty on brand-new repo
         if (/couldn't find remote ref/i.test(fetch.stderr)) {
           return { ok: true, emptyRemote: true, forks: [] };
         }
-        return { ok: false, error: (fetch.stderr || fetch.error || 'fetch failed').trim() };
+        return { ok: false, error: formatGitError(fetch, effTimeoutMs, 'fetch failed') };
       }
 
       const hasHead = runGit(['rev-parse', '--verify', 'HEAD'], { cwd: sDir, env: gitEnv });
@@ -761,7 +796,8 @@ export function syncPull({ storeDir = null, env = process.env, timeoutMs = 30_00
   }
 }
 
-export function syncPush({ storeDir = null, env = process.env, message = '', timeoutMs = 45_000 } = {}) {
+export function syncPush({ storeDir = null, env = process.env, message = '', timeoutMs = 60_000 } = {}) {
+  const effTimeoutMs = resolveNetTimeoutMs(env, timeoutMs);
   const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
   const loaded = loadSyncConfig(env);
   const cfg = loaded.config;
@@ -816,57 +852,81 @@ export function syncPush({ storeDir = null, env = process.env, message = '', tim
       return { ok: true, committed: false, pushed: false, status: getSyncStatus({ storeDir: sDir, env }) };
     }
 
-    let pushRes = withGitAskPass(token, (gitEnv) => runGit(['push', '-u', 'origin', cfg.branch], {
+    const hasRemoteRef = runGit(['rev-parse', '--verify', `refs/remotes/origin/${cfg.branch}`], { cwd: sDir, env }).ok;
+    const pendingBeforePush = countPendingCommits(sDir, cfg.branch, env);
+    if (hasRemoteRef && pendingBeforePush === 0 && !committed) {
+      const conflicts = listConflictFiles(sDir);
+      saveSyncConfig({
+        ...cfg,
+        lastSyncAt: new Date().toISOString(),
+        lastStatus: conflicts.length > 0 ? 'conflict' : 'synced',
+        lastError: '',
+        pendingCommits: 0,
+      }, env);
+      return {
+        ok: true,
+        committed: false,
+        pushed: false,
+        upToDate: true,
+        status: getSyncStatus({ storeDir: sDir, env }),
+      };
+    }
+
+    let pushRes = withGitAskPass(token, (gitEnv) => runGitNetwork(['push', '-u', 'origin', cfg.branch], {
       cwd: sDir,
       env: gitEnv,
-      timeoutMs,
+      timeoutMs: effTimeoutMs,
+      remoteUrl: cfg.remoteUrl,
     }), env);
 
     // Retry once with pull --rebase on non-fast-forward rejection
     if (!pushRes.ok && /non-fast-forward|fetch first|rejected/i.test(pushRes.stderr)) {
       releaseFileLock(syncLock);
-      const pulled = syncPull({ storeDir: sDir, env, timeoutMs });
+      const pulled = syncPull({ storeDir: sDir, env, timeoutMs: effTimeoutMs });
       if (!pulled.ok) return { ok: false, committed, pushed: false, error: pulled.error, status: pulled.status };
       const relock = acquireFileLock(path.join(sDir, SYNC_LOCK_FILE));
       try {
-        pushRes = withGitAskPass(token, (gitEnv) => runGit(['push', '-u', 'origin', cfg.branch], {
+        pushRes = withGitAskPass(token, (gitEnv) => runGitNetwork(['push', '-u', 'origin', cfg.branch], {
           cwd: sDir,
           env: gitEnv,
-          timeoutMs,
+          timeoutMs: effTimeoutMs,
+          remoteUrl: cfg.remoteUrl,
         }), env);
       } finally {
         releaseFileLock(relock);
       }
       const conflicts = listConflictFiles(sDir);
+      const errText = pushRes.ok ? '' : formatGitError(pushRes, effTimeoutMs, 'push failed');
       saveSyncConfig({
         ...cfg,
         lastSyncAt: new Date().toISOString(),
         lastStatus: !pushRes.ok ? 'error' : conflicts.length > 0 ? 'conflict' : 'synced',
-        lastError: pushRes.ok ? '' : (pushRes.stderr || pushRes.error || 'push failed').trim().slice(0, 240),
+        lastError: errText.slice(0, 240),
         pendingCommits: countPendingCommits(sDir, cfg.branch, env),
       }, env);
       return {
         ok: pushRes.ok,
         committed,
         pushed: pushRes.ok,
-        ...(pushRes.ok ? {} : { error: (pushRes.stderr || pushRes.error || 'push failed').trim() }),
+        ...(pushRes.ok ? {} : { error: errText }),
         status: getSyncStatus({ storeDir: sDir, env }),
       };
     }
 
     const conflicts = listConflictFiles(sDir);
+    const errText = pushRes.ok ? '' : formatGitError(pushRes, effTimeoutMs, 'push failed');
     saveSyncConfig({
       ...cfg,
       lastSyncAt: new Date().toISOString(),
       lastStatus: !pushRes.ok ? 'error' : conflicts.length > 0 ? 'conflict' : 'synced',
-      lastError: pushRes.ok ? '' : (pushRes.stderr || pushRes.error || 'push failed').trim().slice(0, 240),
+      lastError: errText.slice(0, 240),
       pendingCommits: countPendingCommits(sDir, cfg.branch, env),
     }, env);
     return {
       ok: pushRes.ok,
       committed,
       pushed: pushRes.ok,
-      ...(pushRes.ok ? {} : { error: (pushRes.stderr || pushRes.error || 'push failed').trim() }),
+      ...(pushRes.ok ? {} : { error: errText }),
       status: getSyncStatus({ storeDir: sDir, env }),
     };
   } finally {
@@ -874,14 +934,19 @@ export function syncPush({ storeDir = null, env = process.env, message = '', tim
   }
 }
 
-export function syncNow({ storeDir = null, env = process.env, timeoutMs = 45_000 } = {}) {
-  const pullRes = syncPull({ storeDir, env, timeoutMs: Math.min(timeoutMs, 35_000) });
+export function syncNow({ storeDir = null, env = process.env, timeoutMs = 90_000 } = {}) {
+  const effTimeoutMs = resolveNetTimeoutMs(env, timeoutMs);
+  const pullRes = syncPull({ storeDir, env, timeoutMs: Math.min(effTimeoutMs, 60_000) });
   if (!pullRes.ok && pullRes.skipped !== 'locked') {
     return pullRes;
   }
-  const pushRes = syncPush({ storeDir, env, timeoutMs });
+  const pushRes = syncPush({ storeDir, env, timeoutMs: effTimeoutMs });
   return {
     ok: pushRes.ok,
+    ...(pushRes.ok ? {} : {
+      error: pushRes.error || 'push failed',
+      ...(pushRes.blocked ? { blocked: pushRes.blocked } : {}),
+    }),
     pull: pullRes,
     push: pushRes,
     forks: pullRes.forks || [],

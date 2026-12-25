@@ -963,7 +963,7 @@ html[data-theme] body {
   var memState = {
     tab: 'session', subTab: 'summary', type: 'all', q: '', onlySession: false, expandedId: '',
     loading: false, error: '', loadedKey: '', overview: null, items: {}, itemLoading: '',
-    aiBusy: false, aiNote: '', syncBusy: false, syncNote: '', syncNoteTone: '', openSyncSetup: false, syncEditing: false, autoTriggeredKey: '', openGuidance: false, openProfile: false, openPromoteDetails: false
+    aiBusy: false, aiNote: '', syncBusy: false, syncNote: '', syncNoteTone: '', syncNoteAt: '', openSyncSetup: false, syncEditing: false, autoTriggeredKey: '', openGuidance: false, openProfile: false, openPromoteDetails: false
   };
   var memTimer = null;
   var selected = '';
@@ -1069,6 +1069,11 @@ html[data-theme] body {
         memState.error = '';
         memState.overview = data;
         memState.loadedKey = targetKey;
+        if (memState.syncNoteTone === 'err' && data && data.sync && data.sync.lastStatus === 'synced' && !data.sync.lastError && data.sync.lastSyncAt && (!memState.syncNoteAt || data.sync.lastSyncAt > memState.syncNoteAt)) {
+          memState.syncNote = '';
+          memState.syncNoteTone = '';
+          memState.syncNoteAt = '';
+        }
         renderMemoryView();
         maybeAutoSummarize(data);
       })
@@ -1468,6 +1473,7 @@ html[data-theme] body {
     memState.syncBusy = true;
     memState.syncNote = '';
     memState.syncNoteTone = '';
+    memState.syncNoteAt = '';
     renderMemorySyncStrip();
     var h = headers();
     h['Content-Type'] = 'application/json';
@@ -1483,6 +1489,7 @@ html[data-theme] body {
         if (!res.ok || (res.data && res.data.ok === false)) {
           memState.syncNote = (res.data && (res.data.blocked === 'secret' ? t('syncBlocked') : (res.data.error || t('syncError')))) || t('syncError');
           memState.syncNoteTone = 'err';
+          memState.syncNoteAt = new Date().toISOString();
           if (payload.action === 'setup') {
             memState.openSyncSetup = true;
             memState.syncEditing = true;
@@ -1511,6 +1518,7 @@ html[data-theme] body {
         memState.syncBusy = false;
         memState.syncNote = String((err && err.message) || t('syncError'));
         memState.syncNoteTone = 'err';
+        memState.syncNoteAt = new Date().toISOString();
         if (payload.action === 'setup') {
           memState.openSyncSetup = true;
           memState.syncEditing = true;

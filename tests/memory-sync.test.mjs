@@ -309,4 +309,28 @@ describe('UniversalMemory-OrchestraKitCreated multi-directional sync engine', ()
     assert.equal(failedCreate.status.mode, 'github');
     assert.equal(failedCreate.status.remoteUrl, bare);
   });
+
+  test('syncPush skips redundant push when up to date and syncNow propagates push block error', () => {
+    const bare = initBareRemote('noop-push');
+    const dev = makeDeviceEnv('noop', 'win-noop-9999');
+    assert.equal(setupSync({ storeDir: dev.storeDir, env: dev.env, remoteUrl: bare, syncRole: 'primary' }).ok, true);
+    saveMemory(dev.storeDir, { type: 'project', slug: 'clean', title: 'Clean', description: 'seed', body: 'Hello' });
+    const firstPush = syncPush({ storeDir: dev.storeDir, env: dev.env });
+    assert.equal(firstPush.ok, true);
+    assert.equal(firstPush.pushed, true);
+
+    // Second push with no new commits skips remote push fast path
+    const noopPush = syncPush({ storeDir: dev.storeDir, env: dev.env });
+    assert.equal(noopPush.ok, true);
+    assert.equal(noopPush.pushed, false);
+    assert.equal(noopPush.upToDate, true);
+
+    // Secret block during syncNow propagates error & blocked to top-level
+    const leaked = 'sk-' + '7'.repeat(28);
+    fs.writeFileSync(path.join(dev.storeDir, 'project', 'project_leak.md'), `key: ${leaked}\n`, 'utf8');
+    const blockedSync = syncNow({ storeDir: dev.storeDir, env: dev.env });
+    assert.equal(blockedSync.ok, false);
+    assert.equal(blockedSync.blocked, 'secret');
+    assert.ok(blockedSync.error);
+  });
 });
