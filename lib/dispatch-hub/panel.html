@@ -445,6 +445,55 @@ html[data-theme] body {
   background: color-mix(in srgb, var(--st-accent) 12%, transparent);
   font-weight: 600;
 }
+.st-sync-report {
+  width: 100%; margin-top: 3px; border: 1px solid var(--st-border);
+  border-radius: 6px; background: var(--st-card); overflow: hidden;
+}
+.st-sync-report > summary {
+  list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+  padding: 5px 7px; font-size: 11px; color: var(--st-fg); min-width: 0;
+}
+.st-sync-report > summary::-webkit-details-marker { display: none; }
+.st-sync-report > summary::before { content: '\25b8'; font-size: 9px; color: var(--st-muted); }
+.st-sync-report[open] > summary::before { content: '\25be'; }
+.st-sync-report-body {
+  padding: 6px 7px 7px; border-top: 1px dashed var(--st-border);
+  display: flex; flex-direction: column; gap: 6px; font-size: 11px; min-width: 0;
+}
+.st-sync-qc-list { display: flex; flex-direction: column; gap: 3px; }
+.st-sync-qc-row {
+  display: flex; align-items: flex-start; gap: 5px; line-height: 1.3; min-width: 0;
+}
+.st-sync-qc-lbl { font-weight: 600; color: var(--st-fg); white-space: nowrap; flex: none; }
+.st-sync-qc-detail { color: var(--st-muted); overflow-wrap: anywhere; min-width: 0; flex: 1 1 auto; }
+.st-sync-bug-box {
+  padding: 6px 7px; border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--st-err) 45%, transparent);
+  background: color-mix(in srgb, var(--st-err) 10%, transparent);
+  display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere;
+}
+.st-sync-bug-title { color: var(--st-err); font-weight: 600; font-size: 11px; }
+.st-sync-diff-grp { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.st-sync-file-row {
+  display: flex; align-items: center; gap: 5px; padding: 2px 4px; border-radius: 4px;
+  border: 0; background: transparent; color: var(--st-fg); font: inherit; font-size: 10.5px;
+  text-align: left; min-width: 0; width: 100%; overflow-wrap: anywhere;
+}
+button.st-sync-file-row { cursor: pointer; }
+button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, transparent); }
+.st-sync-file-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 15px; height: 15px; border-radius: 3px; font-size: 9.5px; font-weight: 700; flex: none;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.st-sync-file-badge[data-diff="A"] { color: var(--st-ok); background: color-mix(in srgb, var(--st-ok) 15%, transparent); }
+.st-sync-file-badge[data-diff="M"],
+.st-sync-file-badge[data-diff="R"] { color: var(--st-accent); background: color-mix(in srgb, var(--st-accent) 15%, transparent); }
+.st-sync-file-badge[data-diff="D"] { color: var(--st-err); background: color-mix(in srgb, var(--st-err) 15%, transparent); }
+.st-sync-file-path {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto;
+}
 /* Task Board Horizontal Swimlanes & Smart-Focus List (v2.1.0) */
 .st-board-toggle-grp {
   display: inline-flex; align-items: center; border: 1px solid var(--st-border);
@@ -643,6 +692,12 @@ html[data-theme] body {
       syncBindBtn: 'Bind & Sync', syncCreateBtn: 'Create Private Repo', syncLocalBtn: 'Local Only',
       syncCancelBtn: 'Cancel', syncLockedHint: 'Bound & locked \u2014 click Configure Sync to edit',
       syncSaving: 'Saving\u2026', syncSavedOk: 'Connected & synced', syncUrlRequired: 'Enter a private GitHub repo URL first.',
+      syncReportTitle: 'Last Sync Overview', syncQcTitle: 'Sync Quality Audit',
+      syncQcPass: 'QC PASS', syncQcWarn: 'QC WARN', syncQcFail: 'QC FAIL',
+      syncPulled: 'Pulled', syncPushed: 'Pushed',
+      syncNoDiff: 'Up to date \u2014 no memory file changes in this sync.',
+      syncBugRecorded: 'Failure recorded to BUG memory', syncBugViewBtn: 'Open BUG memory entry \u2192',
+      syncBugDedup: ' (deduplicated within 15m)', syncCatCurated: 'Mine', syncCatInbox: 'Pending', syncCatIndex: 'Index',
       boardColView: 'Column view (left to right)', boardListView: 'List view (active expanded)',
       boardMoreSubs: 'Show {n} more', boardFewerSubs: 'Show fewer',
       boardExpandTask: 'Expand subtasks', boardFoldTask: 'Collapse column',
@@ -696,6 +751,12 @@ html[data-theme] body {
       syncBindBtn: '\u7ed1\u5b9a\u5e76\u540c\u6b65', syncCreateBtn: '\u4e00\u952e\u5efa\u79c1\u6709\u4ed3', syncLocalBtn: '\u5207\u56de\u4ec5\u672c\u5730',
       syncCancelBtn: '\u53d6\u6d88', syncLockedHint: '\u5df2\u7ed1\u5b9a\u5e76\u9501\u5b9a\uff0c\u70b9\u51fb\u300c\u914d\u7f6e\u540c\u6b65\u300d\u91cd\u65b0\u7f16\u8f91',
       syncSaving: '\u914d\u7f6e\u4e2d\u2026', syncSavedOk: '\u5df2\u7ed1\u5b9a\u5e76\u5b8c\u6210\u540c\u6b65', syncUrlRequired: '\u8bf7\u5148\u586b\u5199 GitHub \u79c1\u6709\u4ed3\u5e93\u5730\u5740\u3002',
+      syncReportTitle: '\u672c\u6b21\u540c\u6b65\u6982\u89c8', syncQcTitle: '\u540c\u6b65\u8d28\u63a7\u5ba1\u6838',
+      syncQcPass: '\u8d28\u63a7\u901a\u8fc7', syncQcWarn: '\u8d28\u63a7\u63d0\u9192', syncQcFail: '\u8d28\u63a7\u5931\u8d25',
+      syncPulled: '\u62c9\u53d6', syncPushed: '\u63a8\u9001',
+      syncNoDiff: '\u672c\u6b21\u4e0e\u8fdc\u7aef\u4e00\u81f4\uff0c\u65e0\u65b0\u589e\u6216\u4fee\u6539\u8bb0\u5fc6\u6587\u4ef6\u3002',
+      syncBugRecorded: '\u5931\u8d25\u5df2\u81ea\u52a8\u8bb0\u5f55\u5230 BUG \u8bb0\u5fc6', syncBugViewBtn: '\u67e5\u770b\u8be5 BUG \u8bb0\u5fc6 \u2192',
+      syncBugDedup: '\uff0815 \u5206\u949f\u5185\u5df2\u53bb\u91cd\uff09', syncCatCurated: '\u6211\u7684', syncCatInbox: '\u5f85\u6574\u7406', syncCatIndex: '\u7d22\u5f15',
       boardColView: '\u5217\u5f0f\u89c6\u56fe\uff08\u4ece\u5de6\u5230\u53f3\uff09', boardListView: '\u5217\u8868\u89c6\u56fe\uff08\u4ec5\u5c55\u5f00\u8fdb\u884c\u4e2d\uff09',
       boardMoreSubs: '\u5c55\u5f00\u5176\u4f59 {n} \u9879', boardFewerSubs: '\u6536\u8d77\u591a\u4f59\u9879',
       boardExpandTask: '\u70b9\u51fb\u5c55\u5f00\u5b50\u4efb\u52a1', boardFoldTask: '\u6298\u53e0\u6b64\u5217',
@@ -711,7 +772,7 @@ html[data-theme] body {
     'aria-hidden': 1, 'aria-label': 1, 'role': 1, 'data-icon': 1,
     'data-kind': 1, 'data-zero': 1, 'data-cat': 1, 'data-warn-icon': 1, 'data-fallback': 1,
     'data-theme': 1, 'data-theme-source': 1, 'data-sync-state': 1, 'data-attribution': 1,
-    'data-task-id': 1, 'data-board-layout': 1, 'data-locked': 1
+    'data-task-id': 1, 'data-board-layout': 1, 'data-locked': 1, 'data-verdict': 1, 'data-diff': 1
   };
   var BOARD_LAYOUT_KEY = 'orchestra-kit.boardLayout';
   var boardLayout = (function () {
@@ -963,7 +1024,7 @@ html[data-theme] body {
   var memState = {
     tab: 'session', subTab: 'summary', type: 'all', q: '', onlySession: false, expandedId: '',
     loading: false, error: '', loadedKey: '', overview: null, items: {}, itemLoading: '',
-    aiBusy: false, aiNote: '', syncBusy: false, syncNote: '', syncNoteTone: '', syncNoteAt: '', openSyncSetup: false, syncEditing: false, autoTriggeredKey: '', openGuidance: false, openProfile: false, openPromoteDetails: false
+    aiBusy: false, aiNote: '', syncBusy: false, syncNote: '', syncNoteTone: '', syncNoteAt: '', openSyncSetup: false, syncEditing: false, openSyncReport: false, autoTriggeredKey: '', openGuidance: false, openProfile: false, openPromoteDetails: false
   };
   var memTimer = null;
   var selected = '';
@@ -1490,6 +1551,7 @@ html[data-theme] body {
           memState.syncNote = (res.data && (res.data.blocked === 'secret' ? t('syncBlocked') : (res.data.error || t('syncError')))) || t('syncError');
           memState.syncNoteTone = 'err';
           memState.syncNoteAt = new Date().toISOString();
+          if (res.data && res.data.qc && res.data.qc.verdict === 'FAIL') memState.openSyncReport = true;
           if (payload.action === 'setup') {
             memState.openSyncSetup = true;
             memState.syncEditing = true;
@@ -1501,6 +1563,7 @@ html[data-theme] body {
           memState.openSyncSetup = false;
           memState.syncNote = t('syncSavedOk');
           memState.syncNoteTone = 'ok';
+          if (res.data.report) memState.openSyncReport = true;
         } else if (payload.action === 'setup' && payload.localOnly) {
           syncUrlDirty = false;
           syncRoleDirty = false;
@@ -1509,8 +1572,18 @@ html[data-theme] body {
           memState.syncNote = '';
           memState.syncNoteTone = '';
         } else if (payload.action === 'sync') {
-          memState.syncNote = '';
-          memState.syncNoteTone = 'ok';
+          var qcRes = res.data && res.data.qc;
+          var rptRes = res.data && res.data.report;
+          var totalChanged = ((rptRes && rptRes.pulled && rptRes.pulled.total) || 0) + ((rptRes && rptRes.pushed && rptRes.pushed.total) || 0);
+          if (qcRes && qcRes.verdict === 'WARN') {
+            memState.syncNote = t('syncQcWarn') + ': ' + (qcRes.summary || '');
+            memState.syncNoteTone = '';
+            memState.openSyncReport = true;
+          } else {
+            memState.syncNote = t('syncSynced') + ' \u00b7 ' + t('syncQcPass');
+            memState.syncNoteTone = 'ok';
+            if (totalChanged > 0) memState.openSyncReport = true;
+          }
         }
         loadMemoryOverview(false);
       })
@@ -1663,9 +1736,123 @@ html[data-theme] body {
       }
       kids.push(el('div', { 'class': 'st-sync-form', 'data-locked': locked ? 'true' : 'false' }, formKids));
     }
+    var rptNode = renderSyncReportNode(sync.lastReport);
+    if (rptNode) kids.push(rptNode);
     var hadUrlFocus = !memSyncUrlEl.disabled && document.activeElement === memSyncUrlEl;
     memSyncEl.replaceChildren.apply(memSyncEl, kids);
     if (hadUrlFocus && memSyncUrlEl.isConnected) memSyncUrlEl.focus();
+  }
+
+  function renderSyncFileList(title, summaryObj) {
+    var files = (summaryObj && Array.isArray(summaryObj.files)) ? summaryObj.files : [];
+    if (!files.length) return null;
+    var rows = files.slice(0, 20).map(function (f) {
+      var openable = (f.category === 'curated' || f.category === 'inbox' || f.category === 'index') && f.status !== 'D';
+      var inner = [
+        el('span', { 'class': 'st-sync-file-badge', 'data-diff': f.status || 'M', text: f.status || 'M' }),
+        el('span', { 'class': 'st-sync-file-path', title: f.path, text: f.path })
+      ];
+      if (openable) {
+        return el('button', {
+          'class': 'st-sync-file-row', type: 'button', title: f.path,
+          onclick: function () {
+            if (f.category === 'inbox') {
+              memState.tab = 'inbox';
+              memState.onlySession = false;
+              renderMemoryView();
+              openMemoryItem(f.path + '#0');
+            } else {
+              memState.tab = 'curated';
+              memState.type = 'all';
+              renderMemoryView();
+              openMemoryItem(f.path);
+            }
+          }
+        }, inner);
+      }
+      return el('div', { 'class': 'st-sync-file-row', title: f.path }, inner);
+    });
+    return el('div', { 'class': 'st-sync-diff-grp' },
+      el('div', { 'class': 'st-label', text: title + ' (' + files.length + ')' }),
+      rows);
+  }
+
+  function renderSyncReportNode(report) {
+    if (!report || !report.qc) return null;
+    var qc = report.qc;
+    var verdict = qc.verdict || 'PASS';
+    var vLabel = verdict === 'FAIL' ? t('syncQcFail') : (verdict === 'WARN' ? t('syncQcWarn') : t('syncQcPass'));
+    var vTone = verdict === 'FAIL' ? 'err' : (verdict === 'WARN' ? 'warn' : 'accent');
+    var pullCount = (report.pulled && report.pulled.total) || 0;
+    var pushCount = (report.pushed && report.pushed.total) || 0;
+    var sumKids = [
+      el('span', { text: t('syncReportTitle') }),
+      el('span', { 'class': 'st-muted', text: t('syncPulled') + ' ' + pullCount + ' \u00b7 ' + t('syncPushed') + ' ' + pushCount }),
+      el('span', { 'class': 'st-chip', 'data-tone': vTone, 'data-verdict': verdict, text: vLabel }),
+      report.durationMs != null ? el('span', { 'class': 'st-muted', text: msShort(report.durationMs) }) : null
+    ];
+
+    var bodyKids = [];
+    // 1. QC checklist
+    var checks = Array.isArray(qc.checks) ? qc.checks : [];
+    if (checks.length) {
+      bodyKids.push(el('div', { 'class': 'st-label', text: t('syncQcTitle') }));
+      bodyKids.push(el('div', { 'class': 'st-sync-qc-list' }, checks.map(function (c) {
+        var st = !c.ok ? 'failed' : (c.warn ? 'skipped' : 'done');
+        return el('div', { 'class': 'st-sync-qc-row' },
+          statusIconNode(st, c.label || c.id),
+          el('span', { 'class': 'st-sync-qc-lbl', text: c.label || c.id }),
+          el('span', { 'class': 'st-sync-qc-detail', text: c.detail || '' }));
+      })));
+    }
+
+    // 2. Error feedback & BUG memory entry link
+    if (verdict === 'FAIL' || report.error) {
+      var bug = qc.bugRecord || null;
+      var bugKids = [
+        el('div', { 'class': 'st-sync-bug-title', text: t('syncBugRecorded') + (bug && bug.deduped ? t('syncBugDedup') : '') }),
+        report.error ? el('div', { 'class': 'st-sync-qc-detail', text: report.error }) : null
+      ];
+      if (bug && bug.itemId) {
+        bugKids.push(el('button', {
+          'class': 'st-link-btn', type: 'button', text: t('syncBugViewBtn'),
+          onclick: function () {
+            memState.tab = 'inbox';
+            memState.onlySession = false;
+            loadMemoryOverview(false);
+            openMemoryItem(bug.itemId);
+          }
+        }));
+      }
+      bodyKids.push(el('div', { 'class': 'st-sync-bug-box' }, bugKids));
+    }
+
+    // 3. Pulled / pushed content breakdown
+    var catCur = ((report.pulled && report.pulled.byCategory && report.pulled.byCategory.curated) || 0)
+      + ((report.pushed && report.pushed.byCategory && report.pushed.byCategory.curated) || 0);
+    var catInb = ((report.pulled && report.pulled.byCategory && report.pulled.byCategory.inbox) || 0)
+      + ((report.pushed && report.pushed.byCategory && report.pushed.byCategory.inbox) || 0);
+    var catIdx = ((report.pulled && report.pulled.byCategory && report.pulled.byCategory.index) || 0)
+      + ((report.pushed && report.pushed.byCategory && report.pushed.byCategory.index) || 0);
+    if (pullCount + pushCount === 0) {
+      bodyKids.push(el('div', { 'class': 'st-muted', text: t('syncNoDiff') }));
+    } else {
+      var catChips = [];
+      if (catCur) catChips.push(el('span', { 'class': 'st-chip', 'data-tone': 'accent', text: t('syncCatCurated') + ' ' + catCur }));
+      if (catInb) catChips.push(el('span', { 'class': 'st-chip', text: t('syncCatInbox') + ' ' + catInb }));
+      if (catIdx) catChips.push(el('span', { 'class': 'st-chip', text: t('syncCatIndex') + ' ' + catIdx }));
+      if (catChips.length) bodyKids.push(el('div', { 'class': 'st-tag-row' }, catChips));
+      var pulledNode = renderSyncFileList(t('syncPulled'), report.pulled);
+      if (pulledNode) bodyKids.push(pulledNode);
+      var pushedNode = renderSyncFileList(t('syncPushed'), report.pushed);
+      if (pushedNode) bodyKids.push(pushedNode);
+    }
+
+    var d = el('details', { 'class': 'st-sync-report', open: Boolean(memState.openSyncReport) },
+      el('summary', null, sumKids),
+      el('div', { 'class': 'st-sync-report-body' }, bodyKids));
+    d.addEventListener('toggle', function () { memState.openSyncReport = d.open; });
+    return d;
   }
 
   function renderMemoryView() {

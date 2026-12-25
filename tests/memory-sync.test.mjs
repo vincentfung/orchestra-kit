@@ -325,12 +325,50 @@ describe('UniversalMemory-OrchestraKitCreated multi-directional sync engine', ()
     assert.equal(noopPush.pushed, false);
     assert.equal(noopPush.upToDate, true);
 
-    // Secret block during syncNow propagates error & blocked to top-level
+    // Secret block during syncNow propagates error & blocked to top-level and writes redacted BUG memory
     const leaked = 'sk-' + '7'.repeat(28);
     fs.writeFileSync(path.join(dev.storeDir, 'project', 'project_leak.md'), `key: ${leaked}\n`, 'utf8');
     const blockedSync = syncNow({ storeDir: dev.storeDir, env: dev.env });
     assert.equal(blockedSync.ok, false);
     assert.equal(blockedSync.blocked, 'secret');
     assert.ok(blockedSync.error);
+    assert.equal(blockedSync.qc?.verdict, 'FAIL');
+    assert.ok(blockedSync.qc.failedChecks.includes('secret_guard'));
+    assert.equal(blockedSync.qc.bugRecord?.recorded, true);
+    const bugText = fs.readFileSync(blockedSync.qc.bugRecord.file, 'utf8');
+    assert.match(bugText, /\[BUG\]\[memory-sync\]/);
+    assert.equal(bugText.includes(leaked), false, 'BUG memory must never leak secret value');
+
+    // Repeating same failure within cooldown deduplicates BUG entry
+    const blockedRepeat = syncNow({ storeDir: dev.storeDir, env: dev.env });
+    assert.equal(blockedRepeat.qc?.verdict, 'FAIL');
+    assert.equal(blockedRepeat.qc.bugRecord?.deduped, true);
+  });
+
+  test('records pulled/pushed diff overview, QC PASS on clean sync, and QC WARN on conflict fork', () => {
+    const bare = initBareRemote('qc-overview');
+    const devA = makeDeviceEnv('qca', 'win-qca-1010');
+    const devB = makeDeviceEnv('qcb', 'mac-qcb-2020');
+
+    assert.equal(setupSync({ storeDir: devA.storeDir, env: devA.env, remoteUrl: bare, syncRole: 'primary' }).ok, true);
+    saveMemory(devA.storeDir, { type: 'project', slug: 'alpha', title: 'Alpha', description: 'seed', body: 'v1' });
+    const sA = syncNow({ storeDir: devA.storeDir, env: devA.env });
+    assert.equal(sA.ok, true);
+    assert.equal(sA.qc.verdict, 'PASS');
+    assert.equal(sA.qc.checks.length, 4);
+    assert.equal(sA.qc.bugRecord, null);
+    assert.ok(sA.report.pushed.total >= 1);
+    assert.ok(sA.report.pushed.files.some((f) => f.path === 'project/project_alpha.md'));
+    assert.equal(getSyncStatus({ storeDir: devA.storeDir, env: devA.env }).lastReport.qc.verdict, 'PASS');
+
+    assert.equal(bootstrapCloudMemory({ storeDir: devB.storeDir, env: devB.env, remoteUrl: bare, syncRole: 'replica' }).ok, true);
+    saveMemory(devA.storeDir, { type: 'project', slug: 'alpha', title: 'Alpha', description: 'A2', body: 'from A' });
+    assert.equal(syncNow({ storeDir: devA.storeDir, env: devA.env }).ok, true);
+    saveMemory(devB.storeDir, { type: 'project', slug: 'alpha', title: 'Alpha', description: 'B2', body: 'from B' });
+    const warnSync = syncNow({ storeDir: devB.storeDir, env: devB.env });
+    assert.equal(warnSync.ok, true);
+    assert.equal(warnSync.qc.verdict, 'WARN');
+    assert.equal(warnSync.qc.bugRecord, null);
+    assert.ok(warnSync.conflicts ? warnSync.conflicts.length >= 1 : warnSync.status.conflicts.length >= 1);
   });
 });

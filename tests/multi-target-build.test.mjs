@@ -307,26 +307,31 @@ describe('multi-target compiler, verification, Cordis entry, and safe installer'
     const { readHubLock, writeHubLock } = await import('../lib/dispatch-hub/store.mjs');
     const env = { ORCHESTRA_KIT_HOME: path.join(tmp, 'panel-stable-home'), ORCHESTRA_KIT_NO_SCHEDULER: '1' };
 
-    const p1 = await ensureHostPanel({ hostScope: 'codex', env, reuse: true });
+    let p1 = await ensureHostPanel({ hostScope: 'qa-stable-host', env, reuse: true });
     let p2 = null;
     try {
       assert.equal(p1.reused, false);
-      assert.equal(p1.port, preferredHostPort('codex'));
+      assert.equal(p1.port, preferredHostPort('qa-stable-host'));
+      const firstPort = p1.port;
+      const firstToken = p1.token;
+      const firstUrl = p1.url;
       await p1.close();
+      p1 = null;
 
-      p2 = await ensureHostPanel({ hostScope: 'codex', env, reuse: true });
+      p2 = await ensureHostPanel({ hostScope: 'qa-stable-host', env, reuse: true });
       assert.equal(p2.reused, false);
-      assert.equal(p2.port, p1.port);
-      assert.equal(p2.token, p1.token);
-      assert.equal(p2.url, p1.url);
+      assert.equal(p2.port, firstPort);
+      assert.equal(p2.token, firstToken);
+      assert.equal(p2.url, firstUrl);
 
       // Simulate a newer PID owning the lock; p2.close() must NOT remove it
-      const origLock = readHubLock(env, 'codex');
-      writeHubLock(env, 'codex', { ...origLock, pid: process.pid + 99999 });
+      const origLock = readHubLock(env, 'qa-stable-host');
+      writeHubLock(env, 'qa-stable-host', { ...origLock, pid: process.pid + 99999 });
       await p2.close();
-      assert.equal(readHubLock(env, 'codex')?.pid, process.pid + 99999);
+      assert.equal(readHubLock(env, 'qa-stable-host')?.pid, process.pid + 99999);
       p2 = null;
     } finally {
+      if (p1) await p1.close();
       if (p2) await p2.close();
     }
 
@@ -334,14 +339,14 @@ describe('multi-target compiler, verification, Cordis entry, and safe installer'
     const blocker = net.createServer();
     await new Promise((res, rej) => {
       blocker.once('error', rej);
-      blocker.listen(preferredHostPort('dsh'), '127.0.0.1', res);
+      blocker.listen(preferredHostPort('qa-fallback-host'), '127.0.0.1', res);
     });
     const fbEnv = { ORCHESTRA_KIT_HOME: path.join(tmp, 'panel-fallback-home'), ORCHESTRA_KIT_NO_SCHEDULER: '1' };
     let fbPanel = null;
     try {
-      fbPanel = await ensureHostPanel({ hostScope: 'dsh', env: fbEnv, reuse: true });
+      fbPanel = await ensureHostPanel({ hostScope: 'qa-fallback-host', env: fbEnv, reuse: true });
       assert.ok(fbPanel.port > 0);
-      assert.notEqual(fbPanel.port, preferredHostPort('dsh'));
+      assert.notEqual(fbPanel.port, preferredHostPort('qa-fallback-host'));
     } finally {
       if (fbPanel) await fbPanel.close();
       await new Promise((res) => blocker.close(res));

@@ -16,17 +16,21 @@ import {
   containsSecret,
   initMemoryStore,
   rebuildIndex,
+  redactSecrets,
   resolveStateDir,
   resolveStoreDir,
 } from './team-memory.mjs';
 
 export const DEFAULT_SYNC_REPO = 'UniversalMemory-OrchestraKitCreated';
 export const SYNC_CONFIG_FILE = 'memory-sync.json';
+export const SYNC_REPORT_FILE = 'memory-sync-last.json';
+export const SYNC_BUG_STATE_FILE = 'memory-sync-bug-last.json';
 export const PROMOTED_HASHES_FILE = '.orchestra-promoted-hashes.json';
 const SYNC_LOCK_FILE = '.sync.lock';
 const WRITE_LOCK_FILE = '.write.lock';
 const DEBOUNCE_MARKER_FILE = 'memory-sync-push.marker';
 const GIT_AUTHOR_ARGS = ['-c', 'user.name=orchestra-kit', '-c', 'user.email=memory@orchestra-kit.local'];
+const DEFAULT_BUG_COOLDOWN_MS = 15 * 60 * 1000;
 
 const GITIGNORE_ENTRIES = [
   '.write.lock',
@@ -559,6 +563,334 @@ function countPendingCommits(storeDir, branch, env) {
   return aheadNum + (dirtyLines > 0 ? 1 : 0);
 }
 
+export function syncReportPath(env = process.env) {
+  return path.join(resolveStateDir(env), 'telemetry', SYNC_REPORT_FILE);
+}
+
+function syncBugStatePath(env = process.env) {
+  return path.join(resolveStateDir(env), 'telemetry', SYNC_BUG_STATE_FILE);
+}
+
+export function loadLastSyncReport(env = process.env) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(syncReportPath(env), 'utf8'));
+    return raw && typeof raw === 'object' ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLastSyncReport(report, env = process.env) {
+  try {
+    writeJsonAtomic(syncReportPath(env), report);
+  } catch {
+    // non-fatal receipt persistence failure
+  }
+}
+
+export function categorizeMemoryPath(relPath) {
+  const norm = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!norm) return { category: 'other', type: 'other' };
+  const slash = norm.indexOf('/');
+  const head = slash === -1 ? norm : norm.slice(0, slash);
+  if (TYPES.includes(head)) return { category: 'curated', type: head };
+  if (head === 'inbox') return { category: 'inbox', type: 'inbox' };
+  if (norm === 'MEMORY.md') return { category: 'index', type: 'index' };
+  if (head === 'archive') return { category: 'archive', type: 'archive' };
+  return { category: 'other', type: 'other' };
+}
+
+export function parseNameStatus(stdout, { limit = 60 } = {}) {
+  const out = [];
+  const seen = new Set();
+  for (const rawLine of String(stdout || '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const parts = line.split('\t');
+    const codeRaw = String(parts[0] || '').trim().toUpperCase();
+    const status = codeRaw.startsWith('A') ? 'A'
+      : codeRaw.startsWith('D') ? 'D'
+        : codeRaw.startsWith('R') ? 'R'
+          : 'M';
+    const filePath = String(parts[status === 'R' && parts[2] ? 2 : 1] || '').replace(/\\/g, '/').trim();
+    if (!filePath || seen.has(filePath)) continue;
+    seen.add(filePath);
+    const meta = categorizeMemoryPath(filePath);
+    out.push({ status, path: filePath, category: meta.category, type: meta.type });
+    if (out.length >= limit) break;
+  }
+  return out.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+export function summarizeFileChanges(files = []) {
+  const list = Array.isArray(files) ? files : [];
+  const byCategory = { curated: 0, inbox: 0, index: 0, archive: 0, other: 0 };
+  let added = 0;
+  let modified = 0;
+  let deleted = 0;
+  for (const f of list) {
+    if (f.status === 'A') added += 1;
+    else if (f.status === 'D') deleted += 1;
+    else modified += 1;
+    const cat = byCategory[f.category] != null ? f.category : 'other';
+    byCategory[cat] += 1;
+  }
+  return { total: list.length, added, modified, deleted, byCategory, files: list };
+}
+
+function readHeadHash(storeDir, ref, env) {
+  const res = runGit(['rev-parse', '--verify', ref], { cwd: storeDir, env, timeoutMs: 5000 });
+  return res.ok ? res.stdout.trim() : '';
+}
+
+function listTreeAsAdded(storeDir, ref, env, limit = 50) {
+  const res = runGit(['ls-tree', '-r', '--name-only', ref], { cwd: storeDir, env, timeoutMs: 8000 });
+  if (!res.ok) return [];
+  const out = [];
+  for (const rawLine of res.stdout.split(/\r?\n/)) {
+    const filePath = rawLine.trim().replace(/\\/g, '/');
+    if (!filePath) continue;
+    const meta = categorizeMemoryPath(filePath);
+    out.push({ status: 'A', path: filePath, category: meta.category, type: meta.type });
+    if (out.length >= limit) break;
+  }
+  return out.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+export function auditSyncResult({
+  action = 'sync',
+  storeDir = null,
+  env = process.env,
+  cfg = null,
+  pullRes = null,
+  pushRes = null,
+  conflicts = [],
+  pendingCommits = 0,
+  headHash = '',
+  remoteHeadHash = '',
+} = {}) {
+  const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
+  const branch = cfg?.branch || 'main';
+  const mode = cfg?.mode || 'unconfigured';
+  const checks = [];
+
+  // 1. Pull integrity
+  if (action === 'push') {
+    checks.push({ id: 'pull_integrity', label: '拉取校验', ok: true, warn: false, detail: '仅推送模式，跳过拉取' });
+  } else {
+    const pullOk = pullRes?.ok !== false;
+    const pullCount = Number(pullRes?.pulled?.total || 0);
+    checks.push({
+      id: 'pull_integrity',
+      label: '拉取校验',
+      ok: pullOk,
+      warn: false,
+      detail: pullOk
+        ? (pullCount > 0 ? `已拉取 ${pullCount} 个文件` : '远端无新变更')
+        : redactSecrets(String(pullRes?.error || 'pull failed')).slice(0, 180),
+    });
+  }
+
+  // 2. Secret guard
+  const blocked = pushRes?.blocked === 'secret';
+  const blockedFiles = Array.isArray(pushRes?.files) ? pushRes.files : [];
+  checks.push({
+    id: 'secret_guard',
+    label: '密钥安全扫描',
+    ok: !blocked,
+    warn: false,
+    detail: blocked
+      ? `拦截疑似密钥文件: ${blockedFiles.join(', ') || 'unknown'}`
+      : '0 疑似密钥风险',
+  });
+
+  // 3. Push delivery
+  if (action === 'pull') {
+    checks.push({ id: 'push_delivery', label: '推送一致性', ok: true, warn: false, detail: '仅拉取模式，跳过推送' });
+  } else {
+    const pushOk = pushRes?.ok !== false;
+    const isGitHubMode = mode === 'github';
+    const hashMismatch = Boolean(isGitHubMode && pushOk && headHash && remoteHeadHash && headHash !== remoteHeadHash);
+    const pendingFail = Boolean(isGitHubMode && pushOk && pendingCommits > 0);
+    const ok = pushOk && !hashMismatch && !pendingFail;
+    let detail;
+    if (!pushOk) {
+      detail = redactSecrets(String(pushRes?.error || (blocked ? 'blocked by secret scan' : 'push failed'))).slice(0, 180);
+    } else if (hashMismatch) {
+      detail = `HEAD (${headHash.slice(0, 7)}) != origin/${branch} (${remoteHeadHash.slice(0, 7)})`;
+    } else if (pendingFail) {
+      detail = `仍有 ${pendingCommits} 个待推送提交`;
+    } else if (headHash) {
+      detail = `HEAD (${headHash.slice(0, 7)}) == origin/${branch}, 待推送 0`;
+    } else {
+      detail = '本地与远端一致';
+    }
+    checks.push({ id: 'push_delivery', label: '推送一致性', ok, warn: false, detail });
+  }
+
+  // 4. Clean state (no unresolved git conflicts, MEMORY.md readable, conflict forks warn)
+  const isGitRepo = fs.existsSync(path.join(sDir, '.git'));
+  let unmerged = [];
+  if (isGitRepo) {
+    const uRes = runGit(['diff', '--name-only', '--diff-filter=U'], { cwd: sDir, env, timeoutMs: 5000 });
+    if (uRes.ok) unmerged = uRes.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  }
+  const indexPath = path.join(sDir, 'MEMORY.md');
+  let indexOk = false;
+  try {
+    indexOk = fs.existsSync(indexPath) && fs.statSync(indexPath).size > 0;
+  } catch {
+    indexOk = false;
+  }
+  const forkList = Array.isArray(conflicts) ? conflicts : listConflictFiles(sDir);
+  const cleanOk = unmerged.length === 0 && indexOk;
+  const cleanWarn = cleanOk && forkList.length > 0;
+  let cleanDetail;
+  if (unmerged.length > 0) cleanDetail = `存在未解决 Git 冲突: ${unmerged.join(', ')}`;
+  else if (!indexOk) cleanDetail = 'MEMORY.md 缺失或为空';
+  else if (forkList.length > 0) cleanDetail = `已生成 ${forkList.length} 个冲突副本待人工核对`;
+  else cleanDetail = '无未解决冲突，MEMORY.md 正常';
+  checks.push({ id: 'clean_state', label: '仓库洁净度', ok: cleanOk, warn: cleanWarn, detail: cleanDetail });
+
+  const failedChecks = checks.filter((c) => !c.ok).map((c) => c.id);
+  const hasWarn = checks.some((c) => c.ok && c.warn);
+  const verdict = failedChecks.length > 0 ? 'FAIL' : hasWarn ? 'WARN' : 'PASS';
+  const summary = verdict === 'PASS'
+    ? `4/4 质控通过（拉取 ${pullRes?.pulled?.total || 0} / 推送 ${pushRes?.pushed?.total || 0}）`
+    : verdict === 'WARN'
+      ? `质控提醒：${forkList.length} 个冲突副本待核对`
+      : `质控失败：${failedChecks.join(', ')}`;
+
+  return {
+    verdict,
+    checkedAt: new Date().toISOString(),
+    checks,
+    failedChecks,
+    summary,
+    bugRecord: null,
+  };
+}
+
+export function recordSyncFailureBug({ storeDir = null, env = process.env, report = null, qc = null } = {}) {
+  if (env?.ORCHESTRA_KIT_NO_BUG_MEMORY === '1') return null;
+  if (!qc || qc.verdict !== 'FAIL') return null;
+  const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
+  const safeDevice = sanitizeDeviceId(report?.deviceId || loadSyncConfig(env).config.deviceId) || 'local';
+  const action = String(report?.action || 'sync');
+  const failedIds = Array.isArray(qc.failedChecks) ? qc.failedChecks : [];
+  const rawErr = redactSecrets(String(report?.error || qc.summary || 'sync failed')).replace(/\r?\n/g, ' ').trim();
+  const sig = createHash('sha256')
+    .update(`${action}|${failedIds.join(',')}|${rawErr.slice(0, 200)}`, 'utf8')
+    .digest('hex')
+    .slice(0, 16);
+
+  const cooldownRaw = Number(env?.ORCHESTRA_SYNC_BUG_COOLDOWN_MS);
+  const cooldownMs = Number.isFinite(cooldownRaw) && cooldownRaw >= 0 ? cooldownRaw : DEFAULT_BUG_COOLDOWN_MS;
+  const stateFile = syncBugStatePath(env);
+  try {
+    const prev = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    if (prev && prev.sig === sig && prev.atMs && (Date.now() - Number(prev.atMs)) < cooldownMs) {
+      return {
+        recorded: false,
+        deduped: true,
+        file: prev.file || '',
+        relFile: prev.relFile || '',
+        itemId: prev.itemId || '',
+        summary: `已于近期记录相同 BUG（15 分钟内去重）`,
+      };
+    }
+  } catch {
+    // no prior dedup state
+  }
+
+  try {
+    const nowIso = new Date().toISOString();
+    const day = nowIso.slice(0, 10);
+    const fileName = `sync-qc-${safeDevice}.md`;
+    const relFile = `inbox/${day}/${fileName}`;
+    const absFile = path.join(sDir, 'inbox', day, fileName);
+    fs.mkdirSync(path.dirname(absFile), { recursive: true });
+
+    const existing = fs.existsSync(absFile) ? fs.readFileSync(absFile, 'utf8') : '';
+    const entryIndex = (existing.match(/^##\s+time=/gm) || []).length;
+    const blockedFiles = Array.isArray(report?.blockedFiles) ? report.blockedFiles : [];
+    const lines = [
+      `## time=${nowIso} | agent=sync-qc | role=qc-auditor | task=memory-sync-bug | device=${safeDevice}`,
+      `- [BUG][memory-sync] 同步质控失败（动作: ${action}, 失败项: ${failedIds.join(', ') || 'unknown'}）`,
+      `- 错误反馈: ${rawErr.slice(0, 320)}`,
+      `- 仓库/分支: ${report?.repoName || DEFAULT_SYNC_REPO} (${report?.branch || 'main'}) · 设备: ${safeDevice} (${report?.syncRole || 'primary'})`,
+      `- 涉及文件: 拉取 ${report?.pulled?.total || 0} / 推送 ${report?.pushed?.total || 0} / 待推送 ${report?.pendingCommits ?? 0}`,
+    ];
+    if (blockedFiles.length > 0) {
+      lines.push(`- 拦截文件名: ${blockedFiles.join(', ')}`);
+    }
+    const block = `${existing && !existing.endsWith('\n\n') ? (existing.endsWith('\n') ? '\n' : '\n\n') : ''}${lines.join('\n')}\n\n`;
+    fs.appendFileSync(absFile, block, 'utf8');
+
+    const itemId = `${relFile}#${entryIndex}`;
+    const summary = `[BUG][memory-sync] ${failedIds.join(', ') || 'sync-fail'}: ${rawErr.slice(0, 120)}`;
+    writeJsonAtomic(stateFile, { sig, atMs: Date.now(), file: absFile, relFile, itemId, summary });
+    return { recorded: true, deduped: false, file: absFile, relFile, itemId, summary };
+  } catch {
+    return null;
+  }
+}
+
+function finalizeSyncReceipt({ action, storeDir, env, cfg, pullRes, pushRes, startedAt }) {
+  const conflicts = listConflictFiles(storeDir);
+  const pendingCommits = cfg?.mode === 'github' && fs.existsSync(path.join(storeDir, '.git'))
+    ? countPendingCommits(storeDir, cfg.branch, env)
+    : 0;
+  const headHash = fs.existsSync(path.join(storeDir, '.git')) ? readHeadHash(storeDir, 'HEAD', env) : '';
+  const remoteHeadHash = fs.existsSync(path.join(storeDir, '.git'))
+    ? readHeadHash(storeDir, `refs/remotes/origin/${cfg.branch}`, env)
+    : '';
+  const qc = auditSyncResult({
+    action,
+    storeDir,
+    env,
+    cfg,
+    pullRes,
+    pushRes,
+    conflicts,
+    pendingCommits,
+    headHash,
+    remoteHeadHash,
+  });
+  const errRaw = pullRes?.ok === false
+    ? pullRes.error
+    : pushRes?.ok === false
+      ? (pushRes.error || (pushRes.blocked === 'secret' ? `Secret pattern detected in: ${(pushRes.files || []).join(', ')}` : 'push failed'))
+      : '';
+  const report = {
+    at: new Date().toISOString(),
+    action,
+    durationMs: Math.max(0, Date.now() - (startedAt || Date.now())),
+    ok: qc.verdict !== 'FAIL',
+    repoName: cfg?.repoName || DEFAULT_SYNC_REPO,
+    branch: cfg?.branch || 'main',
+    deviceId: cfg?.deviceId || '',
+    syncRole: cfg?.syncRole || 'primary',
+    upToDate: Boolean(pushRes?.upToDate || (Number(pullRes?.pulled?.total || 0) === 0 && Number(pushRes?.pushed?.total || 0) === 0 && qc.verdict === 'PASS')),
+    commitHash: (pushRes?.commitHash || headHash || '').slice(0, 7),
+    pendingCommits,
+    conflicts,
+    pulled: pullRes?.pulled || summarizeFileChanges([]),
+    pulledCommits: Array.isArray(pullRes?.pulledCommits) ? pullRes.pulledCommits : [],
+    pushed: pushRes?.pushed || summarizeFileChanges([]),
+    blockedFiles: pushRes?.blocked === 'secret' && Array.isArray(pushRes?.files) ? pushRes.files : [],
+    error: errRaw ? redactSecrets(String(errRaw)).slice(0, 320) : '',
+    qc,
+  };
+  if (qc.verdict === 'FAIL') {
+    const bugRecord = recordSyncFailureBug({ storeDir, env, report, qc });
+    qc.bugRecord = bugRecord;
+    report.qc = qc;
+  }
+  saveLastSyncReport(report, env);
+  return { report, qc };
+}
+
 export function getSyncStatus({ storeDir = null, env = process.env } = {}) {
   const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
   const { config, exists } = loadSyncConfig(env);
@@ -587,6 +919,7 @@ export function getSyncStatus({ storeDir = null, env = process.env } = {}) {
     lastError: config.lastError || '',
     pendingCommits,
     conflicts,
+    lastReport: loadLastSyncReport(env),
   };
 }
 
@@ -684,7 +1017,8 @@ function ensureLocalRepo(storeDir, remoteUrl, branch, env) {
   }
 }
 
-export function syncPull({ storeDir = null, env = process.env, timeoutMs = 60_000 } = {}) {
+export function syncPull({ storeDir = null, env = process.env, timeoutMs = 60_000, _skipAudit = false } = {}) {
+  const startedAt = Date.now();
   const effTimeoutMs = resolveNetTimeoutMs(env, timeoutMs);
   const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
   const loaded = loadSyncConfig(env);
@@ -695,8 +1029,11 @@ export function syncPull({ storeDir = null, env = process.env, timeoutMs = 60_00
   const syncLock = acquireFileLock(path.join(sDir, SYNC_LOCK_FILE));
   if (!syncLock) return { ok: true, skipped: 'locked', status: getSyncStatus({ storeDir: sDir, env }) };
 
+  let beforeHead = '';
+  let afterHead = '';
   try {
     ensureLocalRepo(sDir, cfg.remoteUrl, cfg.branch, env);
+    beforeHead = readHeadHash(sDir, 'HEAD', env);
     const token = env.SHARED_MEMORY_GIT_TOKEN || '';
     const result = withGitAskPass(token, (gitEnv) => {
       const fetch = runGitNetwork(['fetch', 'origin', cfg.branch], {
@@ -774,6 +1111,22 @@ export function syncPull({ storeDir = null, env = process.env, timeoutMs = 60_00
       return { ok: rebaseOk, forks, error: errMsg };
     }, env);
 
+    afterHead = readHeadHash(sDir, 'HEAD', env);
+    let pulledFiles = [];
+    let pulledCommits = [];
+    if (result.ok) {
+      if (beforeHead && afterHead && beforeHead !== afterHead) {
+        const diffRes = runGit(['diff', '--name-status', `${beforeHead}..${afterHead}`], { cwd: sDir, env, timeoutMs: 8000 });
+        if (diffRes.ok) pulledFiles = parseNameStatus(diffRes.stdout);
+        const logRes = runGit(['log', '--oneline', '-n', '8', `${beforeHead}..${afterHead}`], { cwd: sDir, env, timeoutMs: 5000 });
+        if (logRes.ok) pulledCommits = logRes.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      } else if (!beforeHead && afterHead) {
+        pulledFiles = listTreeAsAdded(sDir, afterHead, env);
+        const logRes = runGit(['log', '--oneline', '-n', '8', afterHead], { cwd: sDir, env, timeoutMs: 5000 });
+        if (logRes.ok) pulledCommits = logRes.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      }
+    }
+    const pulled = summarizeFileChanges(pulledFiles);
     const conflicts = listConflictFiles(sDir);
     const nextStatus = !result.ok ? 'error' : conflicts.length > 0 ? 'conflict' : 'synced';
     saveSyncConfig({
@@ -784,19 +1137,32 @@ export function syncPull({ storeDir = null, env = process.env, timeoutMs = 60_00
       pendingCommits: countPendingCommits(sDir, cfg.branch, env),
     }, env);
 
-    return {
+    const out = {
       ok: result.ok,
       forks: result.forks || [],
       conflicts,
+      pulled,
+      pulledCommits,
+      beforeHead,
+      afterHead,
+      durationMs: Math.max(0, Date.now() - startedAt),
       ...(result.error ? { error: result.error } : {}),
       status: getSyncStatus({ storeDir: sDir, env }),
     };
+    if (!_skipAudit) {
+      const { report, qc } = finalizeSyncReceipt({ action: 'pull', storeDir: sDir, env, cfg, pullRes: out, pushRes: null, startedAt });
+      out.report = report;
+      out.qc = qc;
+      out.status = getSyncStatus({ storeDir: sDir, env });
+    }
+    return out;
   } finally {
     releaseFileLock(syncLock);
   }
 }
 
-export function syncPush({ storeDir = null, env = process.env, message = '', timeoutMs = 60_000 } = {}) {
+export function syncPush({ storeDir = null, env = process.env, message = '', timeoutMs = 60_000, _skipAudit = false } = {}) {
+  const startedAt = Date.now();
   const effTimeoutMs = resolveNetTimeoutMs(env, timeoutMs);
   const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
   const loaded = loadSyncConfig(env);
@@ -807,8 +1173,11 @@ export function syncPush({ storeDir = null, env = process.env, message = '', tim
   const syncLock = acquireFileLock(path.join(sDir, SYNC_LOCK_FILE));
   if (!syncLock) return { ok: true, skipped: 'locked', status: getSyncStatus({ storeDir: sDir, env }) };
 
+  let stagedChanges = [];
+  let remoteBefore = '';
   try {
     ensureLocalRepo(sDir, cfg.remoteUrl, cfg.branch, env);
+    remoteBefore = readHeadHash(sDir, `refs/remotes/origin/${cfg.branch}`, env);
     const wLock = acquireFileLock(path.join(sDir, WRITE_LOCK_FILE));
     let secretCheck = { ok: true, files: [] };
     let committed = false;
@@ -817,6 +1186,8 @@ export function syncPush({ storeDir = null, env = process.env, message = '', tim
       const staged = runGit(['diff', '--cached', '--name-only'], { cwd: sDir, env });
       const stagedFiles = staged.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
       if (stagedFiles.length > 0) {
+        const nsRes = runGit(['diff', '--cached', '--name-status'], { cwd: sDir, env, timeoutMs: 8000 });
+        if (nsRes.ok) stagedChanges = parseNameStatus(nsRes.stdout);
         secretCheck = scanStoreForSecrets(sDir, stagedFiles);
         if (!secretCheck.ok) {
           runGit(['reset'], { cwd: sDir, env });
@@ -838,21 +1209,38 @@ export function syncPush({ storeDir = null, env = process.env, message = '', tim
         lastError: `Secret pattern detected in: ${secretCheck.files.join(', ')}`,
         pendingCommits: countPendingCommits(sDir, cfg.branch, env),
       }, env);
-      return {
+      const out = {
         ok: false,
         blocked: 'secret',
         files: secretCheck.files,
+        error: `Secret pattern detected in: ${secretCheck.files.join(', ')}`,
+        pushed: summarizeFileChanges([]),
+        durationMs: Math.max(0, Date.now() - startedAt),
         status: getSyncStatus({ storeDir: sDir, env }),
       };
+      if (!_skipAudit) {
+        const { report, qc } = finalizeSyncReceipt({ action: 'push', storeDir: sDir, env, cfg, pullRes: null, pushRes: out, startedAt });
+        out.report = report;
+        out.qc = qc;
+        out.status = getSyncStatus({ storeDir: sDir, env });
+      }
+      return out;
     }
 
     const token = env.SHARED_MEMORY_GIT_TOKEN || '';
     const hasHead = runGit(['rev-parse', '--verify', 'HEAD'], { cwd: sDir, env });
     if (!hasHead.ok) {
-      return { ok: true, committed: false, pushed: false, status: getSyncStatus({ storeDir: sDir, env }) };
+      return {
+        ok: true,
+        committed: false,
+        pushed: summarizeFileChanges([]),
+        upToDate: true,
+        durationMs: Math.max(0, Date.now() - startedAt),
+        status: getSyncStatus({ storeDir: sDir, env }),
+      };
     }
 
-    const hasRemoteRef = runGit(['rev-parse', '--verify', `refs/remotes/origin/${cfg.branch}`], { cwd: sDir, env }).ok;
+    const hasRemoteRef = Boolean(remoteBefore);
     const pendingBeforePush = countPendingCommits(sDir, cfg.branch, env);
     if (hasRemoteRef && pendingBeforePush === 0 && !committed) {
       const conflicts = listConflictFiles(sDir);
@@ -863,13 +1251,31 @@ export function syncPush({ storeDir = null, env = process.env, message = '', tim
         lastError: '',
         pendingCommits: 0,
       }, env);
-      return {
+      const out = {
         ok: true,
         committed: false,
         pushed: false,
+        pushedSummary: summarizeFileChanges([]),
         upToDate: true,
+        commitHash: readHeadHash(sDir, 'HEAD', env).slice(0, 7),
+        durationMs: Math.max(0, Date.now() - startedAt),
         status: getSyncStatus({ storeDir: sDir, env }),
       };
+      if (!_skipAudit) {
+        const { report, qc } = finalizeSyncReceipt({
+          action: 'push',
+          storeDir: sDir,
+          env,
+          cfg,
+          pullRes: null,
+          pushRes: { ...out, pushed: out.pushedSummary },
+          startedAt,
+        });
+        out.report = report;
+        out.qc = qc;
+        out.status = getSyncStatus({ storeDir: sDir, env });
+      }
+      return out;
     }
 
     let pushRes = withGitAskPass(token, (gitEnv) => runGitNetwork(['push', '-u', 'origin', cfg.branch], {
@@ -913,8 +1319,24 @@ export function syncPush({ storeDir = null, env = process.env, message = '', tim
       };
     }
 
+    const buildPushedSummary = (pushedOk) => {
+      if (!pushedOk) return summarizeFileChanges([]);
+      const headAfter = readHeadHash(sDir, 'HEAD', env);
+      let files = [];
+      if (remoteBefore && headAfter && remoteBefore !== headAfter) {
+        const diffRes = runGit(['diff', '--name-status', `${remoteBefore}..${headAfter}`], { cwd: sDir, env, timeoutMs: 8000 });
+        if (diffRes.ok) files = parseNameStatus(diffRes.stdout);
+      } else if (stagedChanges.length > 0) {
+        files = stagedChanges;
+      } else if (headAfter) {
+        files = listTreeAsAdded(sDir, headAfter, env);
+      }
+      return summarizeFileChanges(files);
+    };
+
     const conflicts = listConflictFiles(sDir);
     const errText = pushRes.ok ? '' : formatGitError(pushRes, effTimeoutMs, 'push failed');
+    const pushedSummary = buildPushedSummary(pushRes.ok);
     saveSyncConfig({
       ...cfg,
       lastSyncAt: new Date().toISOString(),
@@ -922,35 +1344,95 @@ export function syncPush({ storeDir = null, env = process.env, message = '', tim
       lastError: errText.slice(0, 240),
       pendingCommits: countPendingCommits(sDir, cfg.branch, env),
     }, env);
-    return {
+    const out = {
       ok: pushRes.ok,
       committed,
       pushed: pushRes.ok,
+      pushedSummary,
+      commitHash: readHeadHash(sDir, 'HEAD', env).slice(0, 7),
+      durationMs: Math.max(0, Date.now() - startedAt),
       ...(pushRes.ok ? {} : { error: errText }),
       status: getSyncStatus({ storeDir: sDir, env }),
     };
+    if (!_skipAudit) {
+      const { report, qc } = finalizeSyncReceipt({
+        action: 'push',
+        storeDir: sDir,
+        env,
+        cfg,
+        pullRes: null,
+        pushRes: { ...out, pushed: out.pushedSummary },
+        startedAt,
+      });
+      out.report = report;
+      out.qc = qc;
+      out.status = getSyncStatus({ storeDir: sDir, env });
+    }
+    return out;
   } finally {
     releaseFileLock(syncLock);
   }
 }
 
 export function syncNow({ storeDir = null, env = process.env, timeoutMs = 90_000 } = {}) {
+  const startedAt = Date.now();
+  const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
+  const cfg = loadSyncConfig(env).config;
   const effTimeoutMs = resolveNetTimeoutMs(env, timeoutMs);
-  const pullRes = syncPull({ storeDir, env, timeoutMs: Math.min(effTimeoutMs, 60_000) });
+  const pullRes = syncPull({ storeDir: sDir, env, timeoutMs: Math.min(effTimeoutMs, 60_000), _skipAudit: true });
   if (!pullRes.ok && pullRes.skipped !== 'locked') {
-    return pullRes;
+    const { report, qc } = finalizeSyncReceipt({
+      action: 'sync',
+      storeDir: sDir,
+      env,
+      cfg,
+      pullRes,
+      pushRes: null,
+      startedAt,
+    });
+    return {
+      ...pullRes,
+      report,
+      qc,
+      status: getSyncStatus({ storeDir: sDir, env }),
+    };
   }
-  const pushRes = syncPush({ storeDir, env, timeoutMs: effTimeoutMs });
+  const pushRes = syncPush({ storeDir: sDir, env, timeoutMs: effTimeoutMs, _skipAudit: true });
+  if (pushRes.skipped && (!pullRes || pullRes.skipped)) {
+    return {
+      ok: true,
+      skipped: pushRes.skipped,
+      pull: pullRes,
+      push: pushRes,
+      forks: [],
+      status: pushRes.status || getSyncStatus({ storeDir: sDir, env }),
+    };
+  }
+  const pushForAudit = {
+    ...pushRes,
+    pushed: pushRes.pushedSummary || (typeof pushRes.pushed === 'object' ? pushRes.pushed : summarizeFileChanges([])),
+  };
+  const { report, qc } = finalizeSyncReceipt({
+    action: 'sync',
+    storeDir: sDir,
+    env,
+    cfg,
+    pullRes,
+    pushRes: pushForAudit,
+    startedAt,
+  });
   return {
-    ok: pushRes.ok,
-    ...(pushRes.ok ? {} : {
-      error: pushRes.error || 'push failed',
+    ok: qc.verdict !== 'FAIL',
+    ...(qc.verdict === 'FAIL' ? {
+      error: report.error || qc.summary || 'sync QC failed',
       ...(pushRes.blocked ? { blocked: pushRes.blocked } : {}),
-    }),
+    } : {}),
     pull: pullRes,
     push: pushRes,
     forks: pullRes.forks || [],
-    status: pushRes.status || getSyncStatus({ storeDir, env }),
+    report,
+    qc,
+    status: getSyncStatus({ storeDir: sDir, env }),
   };
 }
 

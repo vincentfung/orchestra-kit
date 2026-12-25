@@ -176,6 +176,9 @@ describe('dispatch hub HTTP and SSE server', () => {
       assert.ok(html.includes('syncBindBtn'));
       assert.ok(html.includes('syncCreateBtn'));
       assert.ok(html.includes('syncUrlPlaceholder'));
+      assert.ok(html.includes('st-sync-report'));
+      assert.ok(html.includes('syncQcPass'));
+      assert.ok(html.includes('syncBugViewBtn'));
       assert.ok(!/<form\b/i.test(html));
 
       // /preload.js responds 200
@@ -410,6 +413,18 @@ describe('dispatch hub HTTP and SSE server', () => {
       assert.equal(badSyncJson.ok, false);
       assert.ok(badSyncJson.error);
       assert.equal(badSyncJson.initialSync?.ok, false);
+      assert.equal(badSyncJson.initialSync?.qc?.verdict, 'FAIL');
+      const bugItemId = badSyncJson.initialSync?.qc?.bugRecord?.itemId;
+      assert.ok(bugItemId, 'expected BUG memory itemId on failed sync');
+
+      // Overview exposes lastReport and /api/memory/item reads back the recorded BUG entry cleanly
+      const ovAfterFail = await (await fetch(`${panel.origin}/api/memory/overview?session=sessmema-1111`, {
+        headers: { 'x-sidecar-token': panel.token },
+      })).json();
+      assert.equal(ovAfterFail.sync?.lastReport?.qc?.verdict, 'FAIL');
+      const bugReadRes = await fetch(`${panel.origin}/api/memory/item?id=${encodeURIComponent(bugItemId)}&token=${encodeURIComponent(panel.token)}`);
+      assert.equal(bugReadRes.status, 200);
+      assert.match((await bugReadRes.json()).body, /\[BUG\]\[memory-sync\]/);
 
       // Abrupt SSE socket close must clean up cleanly without crashing /healthz
       const abruptAc = new AbortController();
