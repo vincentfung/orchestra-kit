@@ -6,6 +6,7 @@
 //
 //   node scripts/panel.mjs --host <antigravity|codex|zcode|dsh> [--port 0] [--reuse] [--json]
 
+import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -19,6 +20,61 @@ import { runAutoPromote } from '../skills/team-memory/scripts/auto-promote.mjs';
 import { triggerBackgroundSync } from '../skills/team-memory/scripts/memory-sync.mjs';
 
 const HERE_FILE = fileURLToPath(import.meta.url);
+
+export const HOST_PREFERRED_PORTS = Object.freeze({
+  antigravity: 46310,
+  codex: 46311,
+  zcode: 46312,
+  dsh: 46313,
+});
+
+export function preferredHostPort(scope) {
+  const key = String(scope || '').toLowerCase();
+  if (HOST_PREFERRED_PORTS[key]) return HOST_PREFERRED_PORTS[key];
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = ((hash << 5) - hash + key.charCodeAt(i)) | 0;
+  }
+  return 46320 + (Math.abs(hash) % 80);
+}
+
+function hostTokenPath(env, scope) {
+  return hubLockPath(env, scope).replace(/\.lock$/i, '.token');
+}
+
+function resolveHostToken(env, scope, explicitToken = '', persist = false) {
+  const direct = String(explicitToken || env.ORCHESTRA_KIT_PANEL_TOKEN || '').trim();
+  if (direct) return direct;
+  const fromLock = String(readHubLock(env, scope)?.token || '').trim();
+  const tokFile = hostTokenPath(env, scope);
+  let fromFile = '';
+  try {
+    fromFile = fs.readFileSync(tokFile, 'utf8').trim();
+  } catch {
+    // ignore missing token file
+  }
+  const token = fromFile || fromLock || (persist ? crypto.randomBytes(18).toString('base64url') : '');
+  if (persist && token && token !== fromFile) {
+    try {
+      fs.mkdirSync(path.dirname(tokFile), { recursive: true });
+      fs.writeFileSync(tokFile, `${token}\n`, { encoding: 'utf8', mode: 0o600 });
+    } catch {
+      // ignore token persistence failure
+    }
+  }
+  return token;
+}
+
+function isPidAlive(pid) {
+  const n = Number(pid);
+  if (!Number.isInteger(n) || n <= 0) return false;
+  try {
+    process.kill(n, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
 
 const LOOPBACK_URL_RE = /^http:\/\/127\.0\.0\.1:\d{1,5}\/(?:\?token=[A-Za-z0-9_-]+)?$/;
 
@@ -76,7 +132,7 @@ export function parseArgs(argv) {
   return o;
 }
 
-export function probeHealth(port, timeoutMs = 800) {
+export function probeHealth(port, timeoutMs = 2000) {
   return new Promise((resolve) => {
     if (!Number.isInteger(port) || port <= 0 || port >= 65536) return resolve(null);
     const req = http.request({ host: '127.0.0.1', port, path: '/healthz', method: 'GET', timeout: timeoutMs }, (res) => {
@@ -96,6 +152,16 @@ export function probeHealth(port, timeoutMs = 800) {
     req.on('error', () => resolve(null));
     req.end();
   });
+}
+
+async function probeHealthWithRetry(port, { pid = 0, timeoutMs = 2000 } = {}) {
+  const first = await probeHealth(port, timeoutMs);
+  if (first) return first;
+  if (pid && isPidAlive(pid)) {
+    await new Promise((r) => setTimeout(r, 250));
+    return probeHealth(port, timeoutMs);
+  }
+  return null;
 }
 
 function startingLockPath(env, scope) {
@@ -219,7 +285,7 @@ export async function ensureHostPanel({
     const lock = readHubLock(env, scope);
     if (lock?.port && lock?.url) {
       const lockPort = Number(lock.port);
-      let health = await probeHealth(lockPort);
+      let health = await probeHealthWithRetry(lockPort, { pid: Number(lock.pid || 0) });
       const scopeOk = !scope || scope === 'agent' ? !health?.hostScope || health.hostScope === scope : health?.hostScope === scope;
       const versionOk = !version || !health?.version || health.version === version;
       if (health?.ok && scopeOk && !versionOk) {
@@ -310,7 +376,7 @@ export async function ensureHostPanel({
         const timer = setTimeout(() => {
           try { child.kill(); } catch {}
           reject(new Error(`timed out launching panel for ${scope}`));
-        }, 6000);
+        }, 10_000);
         let buf = '';
         child.stdout.setEncoding('utf8');
         child.stdout.on('data', (d) => {
@@ -331,6 +397,8 @@ export async function ensureHostPanel({
           reject(new Error(`panel process exited (${code}) before ready`));
         });
       });
+      child.stdout?.removeAllListeners();
+      child.stdout?.destroy();
       child.unref?.();
       let launchAttempted = Boolean(info?.launchAttempted);
       let activeClients = Number(info?.activeClients || 0);
@@ -356,14 +424,33 @@ export async function ensureHostPanel({
     }
 
     const hub = createHub({ env, hostScope: scope });
-    const srv = await startServer({
-      port: Number.isInteger(port) && port > 0 && port < 65536 ? port : 0,
-      token: token || (env.ORCHESTRA_KIT_PANEL_TOKEN || '').trim(),
-      version,
-      hostScope: scope,
-      hub,
-      env,
-    });
+    const reqPort = Number.isInteger(port) && port > 0 && port < 65536 ? port : 0;
+    const stableToken = resolveHostToken(env, scope, token, reuse);
+    let srv;
+    if (reqPort === 0 && reuse && env.ORCHESTRA_KIT_EPHEMERAL_PORT !== '1') {
+      try {
+        srv = await startServer({
+          port: preferredHostPort(scope),
+          token: stableToken,
+          version,
+          hostScope: scope,
+          hub,
+          env,
+        });
+      } catch (err) {
+        if (err?.code !== 'EADDRINUSE' && err?.code !== 'EACCES') throw err;
+      }
+    }
+    if (!srv) {
+      srv = await startServer({
+        port: reqPort,
+        token: stableToken,
+        version,
+        hostScope: scope,
+        hub,
+        env,
+      });
+    }
 
     const openRes = autoOpen ? openBrowserUrl(srv.url, { env, opener }) : { opened: false };
     let activeClients = 0;
@@ -391,7 +478,9 @@ export async function ensureHostPanel({
       url: srv.url,
       token: srv.token,
       close: async () => {
-        clearHubLock(env, scope);
+        if (readHubLock(env, scope)?.pid === process.pid) {
+          clearHubLock(env, scope);
+        }
         await srv.close();
       },
     });
@@ -403,6 +492,13 @@ export async function ensureHostPanel({
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
+  process.stdout.on('error', () => {});
+  process.stderr.on('error', () => {});
+  process.on('unhandledRejection', () => {});
+  process.on('uncaughtException', (err) => {
+    if (err?.code === 'EPIPE' || err?.code === 'ECONNRESET' || err?.code === 'ERR_STREAM_WRITE_AFTER_END') return;
+    try { process.stderr.write(`[orchestra-dispatch] uncaught: ${err?.message || err}\n`); } catch {}
+  });
   const args = parseArgs(process.argv.slice(2));
   const scope = sanitizeId(String(args.host || process.env.ORCHESTRA_KIT_HOST_SCOPE || 'agent').toLowerCase(), 'agent');
   const panel = await ensureHostPanel({

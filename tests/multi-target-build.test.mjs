@@ -300,4 +300,51 @@ describe('multi-target compiler, verification, Cordis entry, and safe installer'
     assert.ok(res.syncedSources.includes(localSrc));
     assert.equal(JSON.parse(fs.readFileSync(path.join(localSrc, 'plugin.json'), 'utf8')).version, '2.1.0');
   });
+
+  test('ensureHostPanel keeps stable port/token across restarts, falls back on EADDRINUSE, and guards lock ownership', async () => {
+    const net = await import('node:net');
+    const { ensureHostPanel, preferredHostPort } = await import('../scripts/panel.mjs');
+    const { readHubLock, writeHubLock } = await import('../lib/dispatch-hub/store.mjs');
+    const env = { ORCHESTRA_KIT_HOME: path.join(tmp, 'panel-stable-home'), ORCHESTRA_KIT_NO_SCHEDULER: '1' };
+
+    const p1 = await ensureHostPanel({ hostScope: 'codex', env, reuse: true });
+    let p2 = null;
+    try {
+      assert.equal(p1.reused, false);
+      assert.equal(p1.port, preferredHostPort('codex'));
+      await p1.close();
+
+      p2 = await ensureHostPanel({ hostScope: 'codex', env, reuse: true });
+      assert.equal(p2.reused, false);
+      assert.equal(p2.port, p1.port);
+      assert.equal(p2.token, p1.token);
+      assert.equal(p2.url, p1.url);
+
+      // Simulate a newer PID owning the lock; p2.close() must NOT remove it
+      const origLock = readHubLock(env, 'codex');
+      writeHubLock(env, 'codex', { ...origLock, pid: process.pid + 99999 });
+      await p2.close();
+      assert.equal(readHubLock(env, 'codex')?.pid, process.pid + 99999);
+      p2 = null;
+    } finally {
+      if (p2) await p2.close();
+    }
+
+    // EADDRINUSE fallback to ephemeral port when preferred port is occupied
+    const blocker = net.createServer();
+    await new Promise((res, rej) => {
+      blocker.once('error', rej);
+      blocker.listen(preferredHostPort('dsh'), '127.0.0.1', res);
+    });
+    const fbEnv = { ORCHESTRA_KIT_HOME: path.join(tmp, 'panel-fallback-home'), ORCHESTRA_KIT_NO_SCHEDULER: '1' };
+    let fbPanel = null;
+    try {
+      fbPanel = await ensureHostPanel({ hostScope: 'dsh', env: fbEnv, reuse: true });
+      assert.ok(fbPanel.port > 0);
+      assert.notEqual(fbPanel.port, preferredHostPort('dsh'));
+    } finally {
+      if (fbPanel) await fbPanel.close();
+      await new Promise((res) => blocker.close(res));
+    }
+  });
 });

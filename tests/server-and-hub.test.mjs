@@ -410,6 +410,18 @@ describe('dispatch hub HTTP and SSE server', () => {
       assert.equal(badSyncJson.ok, false);
       assert.ok(badSyncJson.error);
       assert.equal(badSyncJson.initialSync?.ok, false);
+
+      // Abrupt SSE socket close must clean up cleanly without crashing /healthz
+      const abruptAc = new AbortController();
+      const abruptStream = await fetch(`${panel.origin}/api/stream?session=sessmema-1111&token=${encodeURIComponent(panel.token)}`, {
+        signal: abruptAc.signal,
+      });
+      assert.equal(abruptStream.status, 200);
+      abruptAc.abort();
+      await new Promise((r) => setTimeout(r, 250));
+      const hAfter = await (await fetch(`${panel.origin}/healthz`)).json();
+      assert.equal(hAfter.ok, true);
+      assert.equal(hAfter.activeClients, 0);
     } finally {
       await panel.close();
     }

@@ -2280,7 +2280,11 @@ html[data-theme] body {
         authError = false;
         return r.json();
       })
-      .then(function (snap) { online = false; onSnapshot(snap); })
+      .then(function (snap) {
+        online = false;
+        onSnapshot(snap);
+        if (!source || source.readyState === 2) connect();
+      })
       .catch(function () { if (lastSnap) { online = false; render(lastSnap); } });
   }
 
