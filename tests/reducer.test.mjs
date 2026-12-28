@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyEvent, buildSnapshot, createState, estimateContextWindow, shortModelLabel } from '../lib/dispatch-hub/reducer.mjs';
+import { applyEvent, buildSnapshot, classifyBotLayer, createState, estimateContextWindow, shortModelLabel } from '../lib/dispatch-hub/reducer.mjs';
 import { normalizeEvent } from '../lib/dispatch-hub/schema.mjs';
 
 const ev = (raw) => normalizeEvent({ ts: '2026-01-01T00:00:10Z', session: 's1', ...raw });
@@ -225,5 +225,40 @@ describe('reducer', () => {
     assert.equal(t4.subtaskSource, 'notes');
     assert.match(t4.subtasks[0].title, /T1, T2/);
     assert.match(t4.subtasks[1].title, /summary\.md/);
+  });
+
+  test('classifies bot graph layers, derives parentBotIds from router/deps/reviewer, and flags waitingUser', () => {
+    assert.equal(classifyBotLayer({ role: 'Skill Router Bot' }), 1);
+    assert.equal(classifyBotLayer({ role: 'Worker-A', type: 'worker' }), 2);
+    assert.equal(classifyBotLayer({ role: 'Deep Reviewer', type: 'team-reviewer-deep' }), 3);
+
+    const state = createState('graph-s1');
+    applyEvent(state, normalizeEvent({
+      kind: 'board.snapshot',
+      session: 'graph-s1',
+      goal: 'Graph test',
+      tasks: [
+        { id: 'T1', title: 'Route', status: 'done', owner: 'Router' },
+        { id: 'T2', title: 'Build A', status: 'doing', owner: 'WorkerA', deps: ['T1'] },
+        { id: 'T3', title: 'Blocked task', status: 'blocked', owner: 'WorkerB' },
+        { id: 'T4', title: 'Review', status: 'todo', owner: 'Reviewer', deps: ['T2'] },
+      ],
+    }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'graph-s1', id: 'b-r', role: 'Skill Router Bot', note: 'Router' }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.end', session: 'graph-s1', id: 'b-r', status: 'done' }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'graph-s1', id: 'b-a', role: 'WorkerA', task: 'T2 build' }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'graph-s1', id: 'b-b', role: 'WorkerB', task: 'T3 blocked', external: true }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'graph-s1', id: 'b-rv', role: 'Reviewer', task: 'T4 review' }));
+
+    const snap = buildSnapshot(state, { now: Date.parse('2026-01-01T00:01:00Z') });
+    const byId = Object.fromEntries(snap.bots.map((b) => [b.id, b]));
+    assert.equal(byId['b-r'].graphLayer, 1);
+    assert.deepEqual(byId['b-r'].parentBotIds, ['__director__']);
+    assert.equal(byId['b-a'].graphLayer, 2);
+    assert.deepEqual(byId['b-a'].parentBotIds, ['b-r']);
+    assert.equal(byId['b-b'].waitingUser, true);
+    assert.deepEqual(byId['b-b'].parentBotIds, ['__director__']);
+    assert.equal(byId['b-rv'].graphLayer, 3);
+    assert.deepEqual(byId['b-rv'].parentBotIds, ['b-a']);
   });
 });
