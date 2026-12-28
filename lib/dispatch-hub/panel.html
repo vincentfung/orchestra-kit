@@ -494,6 +494,134 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto;
 }
+/* Bot Graph View (default), Scheme C empty state, and viewport height cap (v2.2.0) */
+.st-bot-canvas-wrap {
+  position: relative; border-radius: 8px; border: 1px solid var(--st-border);
+  overflow: hidden; background: var(--st-bg);
+}
+.st-bot-canvas-wrap[data-capped="true"] {
+  max-height: 360px; overflow-y: auto;
+}
+.st-bot-canvas-wrap[data-capped="true"]::-webkit-scrollbar { width: 6px; }
+.st-bot-canvas-wrap[data-capped="true"]::-webkit-scrollbar-thumb { background: var(--st-border); border-radius: 3px; }
+.st-bot-canvas {
+  position: relative; display: flex; flex-direction: column; gap: 11px; padding: 8px;
+  background-color: color-mix(in srgb, var(--st-bg) 85%, transparent);
+  background-image: radial-gradient(color-mix(in srgb, var(--st-muted) 22%, transparent) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+.st-bot-edges {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 1; overflow: visible;
+}
+@keyframes st-edge-flow { to { stroke-dashoffset: -24; } }
+.st-edge-flow { animation: st-edge-flow 1.2s linear infinite; }
+.st-bot-band {
+  position: relative; z-index: 2; border: 1px solid color-mix(in srgb, var(--st-border) 80%, transparent);
+  border-radius: 7px; background: color-mix(in srgb, var(--st-card) 72%, transparent); padding: 5px 7px 6px;
+}
+.st-bot-band-head {
+  font-size: 10.5px; color: var(--st-muted); margin-bottom: 5px;
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.st-bot-grid {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
+}
+.st-bot-node {
+  position: relative; z-index: 3; min-width: 142px; max-width: 220px; flex: 1 1 142px;
+  text-align: left; border: 1px solid var(--st-border); border-left: 3px solid var(--st-muted);
+  border-radius: 7px; background: var(--st-surface-2); color: var(--st-fg);
+  padding: 5px 7px; font: inherit; cursor: pointer;
+  transition: opacity 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: var(--st-shadow); display: flex; flex-direction: column; gap: 3px; min-width: 0;
+}
+.st-bot-node:hover { border-color: color-mix(in srgb, var(--st-accent) 45%, transparent); }
+.st-bot-node[data-s="director"] {
+  background: color-mix(in srgb, var(--st-accent) 12%, var(--st-card));
+  border-color: color-mix(in srgb, var(--st-accent) 52%, transparent);
+  border-left-color: var(--st-accent);
+  max-width: 300px; cursor: default;
+}
+.st-bot-node[data-s="running"] {
+  border-color: color-mix(in srgb, var(--st-accent) 50%, transparent);
+  border-left-color: var(--st-accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--st-accent) 20%, transparent);
+}
+.st-bot-node[data-s="waiting"] {
+  border-color: color-mix(in srgb, var(--st-warn) 60%, transparent);
+  border-left-color: var(--st-warn);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--st-warn) 18%, transparent);
+}
+.st-bot-node[data-s="failed"] {
+  border-color: color-mix(in srgb, var(--st-err) 60%, transparent);
+  border-left-color: var(--st-err);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--st-err) 20%, transparent);
+}
+.st-bot-node[data-s="done"] { border-left-color: var(--st-ok); }
+.st-bot-node[data-s="todo"] { border-style: dashed; border-left-style: solid; border-left-color: var(--st-muted); }
+.st-bot-node[data-external="true"] {
+  outline: 1px dashed color-mix(in srgb, var(--st-warn) 50%, transparent);
+  outline-offset: 1px;
+}
+.st-bot-node[data-selected="true"] {
+  border-color: var(--st-accent);
+  border-width: 1.5px;
+  border-left-width: 3.5px;
+}
+.st-bot-node[data-dim="true"] { opacity: 0.30; box-shadow: none; }
+.st-bot-node[data-dim="true"][data-s="failed"],
+.st-bot-node[data-dim="true"][data-s="waiting"] { opacity: 0.74; }
+.st-bot-standby-sub {
+  display: flex; align-items: center; gap: 5px; margin-top: 2px; padding-top: 4px;
+  border-top: 1px dashed var(--st-border); font-size: 11px; color: var(--st-muted);
+}
+.st-bot-fold-btn {
+  border: 1px dashed var(--st-ok); border-radius: 7px; background: transparent;
+  color: var(--st-ok); font: inherit; font-size: 11px; font-weight: 600;
+  padding: 6px 10px; cursor: pointer; align-self: center;
+}
+.st-bot-fold-btn:hover { background: color-mix(in srgb, var(--st-ok) 10%, transparent); }
+.st-bot-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.st-bot-search {
+  margin-left: auto; width: 132px; background: var(--st-bg); color: var(--st-fg);
+  border: 1px solid var(--st-border); border-radius: 6px; padding: 2px 7px; font: inherit; font-size: 11px;
+}
+.st-bot-legend {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px;
+  font-size: 10.5px; color: var(--st-muted);
+}
+.st-bot-leg-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.st-bot-leg-line { display: inline-block; width: 12px; border-top: 2px dashed var(--st-muted); }
+.st-bot-leg-line[data-s="waiting"] { border-top-color: var(--st-warn); }
+.st-bot-leg-line[data-s="running"] { border-top-color: var(--st-accent); }
+.st-bot-leg-line[data-s="done"] { border-top-color: var(--st-ok); }
+.st-bot-leg-line[data-s="todo"] { border-top-style: dotted; }
+.st-bot-leg-sq { display: inline-block; width: 7px; height: 7px; border-radius: 2px; background: var(--st-warn); }
+.st-bot-leg-dot { display: inline-block; width: 7px; height: 7px; border-radius: 999px; background: var(--st-accent); }
+.st-bot-drawer {
+  border: 1px solid var(--st-border); border-radius: 7px; background: var(--st-surface-2);
+  padding: 7px 8px; display: flex; flex-direction: column; gap: 4px;
+}
+.st-bot-drawer-head { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.st-bot-cap-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 20px; padding: 0; border: 1px solid var(--st-border); border-radius: 5px;
+  background: var(--st-bg); color: var(--st-muted); cursor: pointer; flex: none; margin-left: 4px;
+}
+.st-bot-cap-btn:hover { color: var(--st-fg); }
+.st-bot-cap-btn[data-active="true"] {
+  color: var(--st-accent); border-color: color-mix(in srgb, var(--st-accent) 50%, transparent);
+  background: color-mix(in srgb, var(--st-accent) 12%, transparent);
+}
+@media (max-width: 460px) {
+  .st-bot-canvas-wrap[data-capped="true"] { max-height: 300px; }
+  .st-bot-canvas { gap: 9px; padding: 6px; }
+  .st-bot-band { padding: 5px 5px 6px; }
+  .st-bot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .st-bot-grid[data-single="true"] { grid-template-columns: minmax(0, 1fr); }
+  .st-bot-node { min-width: 0; max-width: none; padding: 5px 6px; }
+  .st-bot-search { display: none; }
+}
 /* Task Board Horizontal Swimlanes & Smart-Focus List (v2.1.0) */
 .st-board-toggle-grp {
   display: inline-flex; align-items: center; border: 1px solid var(--st-border);
@@ -701,7 +829,16 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
       boardColView: 'Column view (left to right)', boardListView: 'List view (active expanded)',
       boardMoreSubs: 'Show {n} more', boardFewerSubs: 'Show fewer',
       boardExpandTask: 'Expand subtasks', boardFoldTask: 'Collapse column',
-      boardDoneLabel: 'Done', boardWaiting: 'Waiting', boardNoSubs: 'No subtasks reported yet.'
+      boardDoneLabel: 'Done', boardWaiting: 'Waiting', boardNoSubs: 'No subtasks reported yet.',
+      botGraphView: 'Graph view (default)', botListView: 'List view',
+      botCapOn: 'Height cap: ON (click to expand)', botCapOff: 'Height cap: OFF (click to compact)',
+      botLayer0: 'L0 Director', botLayer1: 'L1 Router / Plan', botLayer2: 'L2 Workers', botLayer3: 'L3 Review / QA',
+      botDirector: 'Director', botStandby: 'No sub-bots dispatched yet \u2014 waiting to delegate',
+      botFilterAll: 'All', botFilterRunning: 'Active', botFilterAlert: 'Alert', botFilterExternal: 'External', botFilterDone: 'Done',
+      botSearchPh: 'Filter Bot / T#\u2026', botMoreDone: '+{n} done',
+      botDetailHint: 'Hover a node to trace chain; click for details.', botDetailTitle: 'Details',
+      botLegWait: 'Waiting', botLegActive: 'Active', botLegDone: 'Done', botLegPending: 'Pending',
+      botLegExt: 'External', botLegSub: 'Sub-bot', botWaitingChip: 'Waiting'
     },
     zh: {
       title: '\u7f16\u6392\u8c03\u5ea6\u53f0', progress: '\u4efb\u52a1\u8fdb\u5ea6', bots: '\u673a\u5668\u4eba', tools: '\u5de5\u5177\u8c03\u7528', board: '\u4efb\u52a1\u677f',
@@ -760,7 +897,16 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
       boardColView: '\u5217\u5f0f\u89c6\u56fe\uff08\u4ece\u5de6\u5230\u53f3\uff09', boardListView: '\u5217\u8868\u89c6\u56fe\uff08\u4ec5\u5c55\u5f00\u8fdb\u884c\u4e2d\uff09',
       boardMoreSubs: '\u5c55\u5f00\u5176\u4f59 {n} \u9879', boardFewerSubs: '\u6536\u8d77\u591a\u4f59\u9879',
       boardExpandTask: '\u70b9\u51fb\u5c55\u5f00\u5b50\u4efb\u52a1', boardFoldTask: '\u6298\u53e0\u6b64\u5217',
-      boardDoneLabel: '\u5df2\u5b8c\u6210', boardWaiting: '\u7b49\u5f85\u542f\u52a8', boardNoSubs: '\u6682\u672a\u4e0a\u62a5\u5b50\u4efb\u52a1\u3002'
+      boardDoneLabel: '\u5df2\u5b8c\u6210', boardWaiting: '\u7b49\u5f85\u542f\u52a8', boardNoSubs: '\u6682\u672a\u4e0a\u62a5\u5b50\u4efb\u52a1\u3002',
+      botGraphView: '\u56fe\u5f62\u89c6\u56fe\uff08\u9ed8\u8ba4\uff09', botListView: '\u5217\u8868\u89c6\u56fe',
+      botCapOn: '\u753b\u5e03\u9650\u9ad8\uff1a\u5f00\uff08\u70b9\u51fb\u5168\u5c55\u5f00\uff09', botCapOff: '\u753b\u5e03\u9650\u9ad8\uff1a\u5173\uff08\u70b9\u51fb\u7d27\u51d1\u9650\u9ad8\uff09',
+      botLayer0: 'L0 \u4e3b\u63a7 Director', botLayer1: 'L1 \u7f16\u6392 / \u8def\u7531', botLayer2: 'L2 \u5e76\u884c\u6267\u884c', botLayer3: 'L3 \u5ba1\u6838 / \u4ea4\u4ed8',
+      botDirector: '\u4e3b\u63a7 Director', botStandby: '\u5c1a\u672a\u6d3e\u53d1\u5b50\u673a\u5668\u4eba \u00b7 \u7b49\u5f85\u59d4\u6d3e',
+      botFilterAll: '\u5168\u90e8', botFilterRunning: '\u6d3b\u8dc3', botFilterAlert: '\u5f02\u5e38', botFilterExternal: '\u5916\u90e8', botFilterDone: '\u5b8c\u6210',
+      botSearchPh: '\u7b5b\u9009 Bot / T#\u2026', botMoreDone: '+{n} \u5df2\u5b8c\u6210',
+      botDetailHint: '\u60ac\u505c\u8282\u70b9\u9ad8\u4eae\u4e0a\u4e0b\u6e38\u6574\u94fe\uff0c\u70b9\u51fb\u8282\u70b9\u5c55\u5f00\u8be6\u60c5\u3002', botDetailTitle: '\u8be6\u60c5',
+      botLegWait: '\u5f85\u5904\u7406', botLegActive: '\u6d3b\u8dc3', botLegDone: '\u5b8c\u6210', botLegPending: '\u7b49\u5f85',
+      botLegExt: '\u5916\u90e8', botLegSub: '\u5b50\u4ee3\u7406', botWaitingChip: '\u7b49\u4f60\u5904\u7406'
     }
   };
   function t(k) { return (TEXT[LANG] && TEXT[LANG][k]) || TEXT.en[k] || k; }
@@ -772,7 +918,8 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
     'aria-hidden': 1, 'aria-label': 1, 'role': 1, 'data-icon': 1,
     'data-kind': 1, 'data-zero': 1, 'data-cat': 1, 'data-warn-icon': 1, 'data-fallback': 1,
     'data-theme': 1, 'data-theme-source': 1, 'data-sync-state': 1, 'data-attribution': 1,
-    'data-task-id': 1, 'data-board-layout': 1, 'data-locked': 1, 'data-verdict': 1, 'data-diff': 1
+    'data-task-id': 1, 'data-board-layout': 1, 'data-locked': 1, 'data-verdict': 1, 'data-diff': 1,
+    'data-bot-layout': 1, 'data-capped': 1, 'data-node-id': 1, 'data-external': 1, 'data-selected': 1, 'data-dim': 1, 'data-single': 1
   };
   var BOARD_LAYOUT_KEY = 'orchestra-kit.boardLayout';
   var boardLayout = (function () {
@@ -785,6 +932,30 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
   var boardTaskOpen = {};
   var boardSubsAll = {};
   var BOARD_SUB_LIMIT = 6;
+  var BOT_LAYOUT_KEY = 'orchestra-kit.botLayout';
+  var BOT_CAP_KEY = 'orchestra-kit.botCap';
+  var botLayout = (function () {
+    try {
+      var saved = localStorage.getItem(BOT_LAYOUT_KEY);
+      if (saved === 'graph' || saved === 'list') return saved;
+    } catch (e) {}
+    return 'graph';
+  })();
+  var botCapped = (function () {
+    try {
+      var saved = localStorage.getItem(BOT_CAP_KEY);
+      if (saved === '0' || saved === 'false') return false;
+    } catch (e) {}
+    return true;
+  })();
+  var botFilter = 'all';
+  var botSearch = '';
+  var botSelectedId = '';
+  var botHoverId = '';
+  var botDoneExpanded = {};
+  var botEdgeObserver = null;
+  var botCanvasRef = null;
+  var botNodesRef = [];
   var THEME_KEY = 'orchestra-kit.theme';
   var themePref = (function () {
     var qp = params.get('theme');
@@ -1982,11 +2153,262 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
     return t('botPhaseStarting');
   }
 
+  function botUiIconSvg(kind) {
+    var svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('class', 'st-i st-i-12');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.5');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    if (kind === 'graph') {
+      [[8, 3], [3.2, 12.2], [12.8, 12.2]].forEach(function (xy) {
+        var c = document.createElementNS(SVG_NS, 'circle');
+        c.setAttribute('cx', String(xy[0])); c.setAttribute('cy', String(xy[1])); c.setAttribute('r', '1.7');
+        svg.appendChild(c);
+      });
+      var p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', 'M7.1 4.6 L4.1 10.6 M8.9 4.6 L11.9 10.6');
+      svg.appendChild(p);
+    } else if (kind === 'list') {
+      var pl = document.createElementNS(SVG_NS, 'path');
+      pl.setAttribute('d', 'M3 4 H13 M3 8 H13 M3 12 H13');
+      svg.appendChild(pl);
+    } else if (kind === 'cap') {
+      var pc = document.createElementNS(SVG_NS, 'path');
+      pc.setAttribute('d', 'M3 2.5 H13 M3 13.5 H13 M8 5 V11 M6 7 L8 5 L10 7 M6 9 L8 11 L10 9');
+      svg.appendChild(pc);
+    } else {
+      var pu = document.createElementNS(SVG_NS, 'path');
+      pu.setAttribute('d', 'M8 2.5 V13.5 M5.5 5 L8 2.5 L10.5 5 M5.5 11 L8 13.5 L10.5 11');
+      svg.appendChild(pu);
+    }
+    return svg;
+  }
+
+  function botNodeVisualStatus(b) {
+    if (b.waitingUser) return 'waiting';
+    if (b.status === 'failed') return 'failed';
+    if (b.status === 'running') return 'running';
+    if (b.status === 'done') return 'done';
+    return 'todo';
+  }
+
+  function computeBotChain(bots, focusId) {
+    if (!focusId) return null;
+    var parentsById = { '__director__': [] };
+    var childrenById = {};
+    bots.forEach(function (b) {
+      var ps = Array.isArray(b.parentBotIds) && b.parentBotIds.length ? b.parentBotIds : ['__director__'];
+      parentsById[b.id] = ps;
+      ps.forEach(function (pid) {
+        if (!childrenById[pid]) childrenById[pid] = [];
+        childrenById[pid].push(b.id);
+      });
+    });
+    if (!Object.prototype.hasOwnProperty.call(parentsById, focusId)) return null;
+    var set = {};
+    set[focusId] = true;
+    var upQ = [focusId];
+    while (upQ.length) {
+      var u = upQ.shift();
+      (parentsById[u] || []).forEach(function (pid) {
+        if (!set[pid] && Object.prototype.hasOwnProperty.call(parentsById, pid)) { set[pid] = true; upQ.push(pid); }
+      });
+    }
+    var downQ = [focusId];
+    while (downQ.length) {
+      var d = downQ.shift();
+      (childrenById[d] || []).forEach(function (cid) {
+        if (!set[cid] && Object.prototype.hasOwnProperty.call(parentsById, cid)) { set[cid] = true; downQ.push(cid); }
+      });
+    }
+    return set;
+  }
+
+  function drawBotGraphEdges(canvasEl, bots, chainSet) {
+    if (!canvasEl || typeof canvasEl.querySelector !== 'function' || typeof canvasEl.getBoundingClientRect !== 'function') return;
+    var svg = canvasEl.querySelector('svg.st-bot-edges');
+    if (!svg) return;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var cRect = canvasEl.getBoundingClientRect();
+    if (!cRect || !cRect.width || !cRect.height) return;
+    svg.setAttribute('viewBox', '0 0 ' + cRect.width.toFixed(1) + ' ' + cRect.height.toFixed(1));
+
+    var nodeEls = {};
+    canvasEl.querySelectorAll('[data-node-id]').forEach(function (elm) {
+      nodeEls[elm.getAttribute('data-node-id')] = elm;
+    });
+    var layerById = { '__director__': 0 };
+    bots.forEach(function (b) { layerById[b.id] = b.graphLayer || 2; });
+
+    bots.forEach(function (child) {
+      var ce = nodeEls[child.id];
+      if (!ce || typeof ce.getBoundingClientRect !== 'function') return;
+      var ps = Array.isArray(child.parentBotIds) && child.parentBotIds.length ? child.parentBotIds : ['__director__'];
+      ps.forEach(function (pid) {
+        var pe = nodeEls[pid];
+        if (!pe || typeof pe.getBoundingClientRect !== 'function') return;
+        var r1 = pe.getBoundingClientRect();
+        var r2 = ce.getBoundingClientRect();
+        var x1 = r1.left + r1.width / 2 - cRect.left;
+        var y1 = r1.bottom - cRect.top;
+        var x2 = r2.left + r2.width / 2 - cRect.left;
+        var y2 = r2.top - cRect.top;
+        var gap = (layerById[child.id] || 2) - (layerById[pid] || 0);
+        var d;
+        if (gap > 1) {
+          var side = x2 >= x1 ? 1 : -1;
+          var ctrlX = x1 + side * Math.max(92, Math.abs(x2 - x1) * 0.9);
+          d = 'M ' + x1.toFixed(1) + ' ' + y1.toFixed(1)
+            + ' C ' + ctrlX.toFixed(1) + ' ' + (y1 + 18).toFixed(1)
+            + ', ' + ctrlX.toFixed(1) + ' ' + (y2 - 24).toFixed(1)
+            + ', ' + x2.toFixed(1) + ' ' + y2.toFixed(1);
+        } else {
+          var dy = Math.max(12, Math.abs(y2 - y1) * 0.52);
+          d = 'M ' + x1.toFixed(1) + ' ' + y1.toFixed(1)
+            + ' C ' + x1.toFixed(1) + ' ' + (y1 + dy).toFixed(1)
+            + ', ' + x2.toFixed(1) + ' ' + (y2 - dy).toFixed(1)
+            + ', ' + x2.toFixed(1) + ' ' + y2.toFixed(1);
+        }
+        var st = botNodeVisualStatus(child);
+        var inChain = !chainSet || (chainSet[pid] && chainSet[child.id]);
+        var color = st === 'running' ? 'var(--st-accent)'
+          : st === 'waiting' ? 'var(--st-warn)'
+          : st === 'failed' ? 'var(--st-err)'
+          : st === 'done' ? 'var(--st-ok)'
+          : 'var(--st-muted)';
+        var dash = st === 'todo' ? '2 4' : '6 4';
+        var sw = (inChain && chainSet) ? 2.2 : (st === 'running' || st === 'waiting' || st === 'failed' ? 1.8 : 1.35);
+        var op = (!inChain && st !== 'failed' && st !== 'waiting') ? 0.22 : (st === 'todo' ? 0.55 : 0.88);
+        if (!inChain && st !== 'failed' && st !== 'waiting') color = 'var(--st-border)';
+        var pathEl = document.createElementNS(SVG_NS, 'path');
+        pathEl.setAttribute('d', d);
+        pathEl.setAttribute('fill', 'none');
+        pathEl.setAttribute('stroke', color);
+        pathEl.setAttribute('stroke-width', String(sw));
+        pathEl.setAttribute('stroke-dasharray', dash);
+        pathEl.setAttribute('opacity', String(op));
+        if (inChain && (st === 'running' || st === 'waiting')) pathEl.setAttribute('class', 'st-edge-flow');
+        svg.appendChild(pathEl);
+      });
+    });
+  }
+
+  function applyBotChainHighlight() {
+    if (!botCanvasRef || typeof botCanvasRef.querySelectorAll !== 'function') return;
+    var focus = botHoverId || botSelectedId;
+    var chainSet = computeBotChain(botNodesRef, focus);
+    botCanvasRef.querySelectorAll('[data-node-id]').forEach(function (elm) {
+      var id = elm.getAttribute('data-node-id');
+      var st = elm.getAttribute('data-s');
+      if (!chainSet || chainSet[id] || st === 'failed' || st === 'waiting') elm.removeAttribute('data-dim');
+      else elm.setAttribute('data-dim', 'true');
+    });
+    drawBotGraphEdges(botCanvasRef, botNodesRef, chainSet);
+  }
+
+  function botMatchesFilter(b) {
+    var vst = botNodeVisualStatus(b);
+    if (vst === 'failed' || vst === 'waiting') {
+      if (botFilter === 'external') return isExternal(b);
+      if (botFilter === 'done') return false;
+      return true;
+    }
+    if (botFilter === 'running' && b.status !== 'running') return false;
+    if (botFilter === 'alert') return false;
+    if (botFilter === 'external' && !isExternal(b)) return false;
+    if (botFilter === 'done' && b.status !== 'done') return false;
+    if (botSearch.trim()) {
+      var q = botSearch.trim().toLowerCase();
+      return ((b.role || '') + ' ' + (b.boardTaskId || '') + ' ' + (b.task || '')).toLowerCase().indexOf(q) !== -1;
+    }
+    return true;
+  }
+
+  function botLegendRow() {
+    var item = function (mark, lbl) {
+      return el('span', { 'class': 'st-bot-leg-item' }, mark, el('span', { text: lbl }));
+    };
+    return el('div', { 'class': 'st-bot-legend' },
+      item(el('span', { 'class': 'st-bot-leg-line', 'data-s': 'waiting' }), t('botLegWait')),
+      item(el('span', { 'class': 'st-bot-leg-line', 'data-s': 'running' }), t('botLegActive')),
+      item(el('span', { 'class': 'st-bot-leg-line', 'data-s': 'done' }), t('botLegDone')),
+      item(el('span', { 'class': 'st-bot-leg-line', 'data-s': 'todo' }), t('botLegPending')),
+      item(el('span', { 'class': 'st-bot-leg-sq' }), t('botLegExt')),
+      item(el('span', { 'class': 'st-bot-leg-dot' }), t('botLegSub')));
+  }
+
+  function botRoleRow(b) {
+    var roleTip = [b.role, b.type, b.external ? t('external') : ''].filter(Boolean).join(' \u00b7 ');
+    var roleNode = el('span', { 'class': 'st-role-wrap', title: roleTip },
+      icon(roleIcon(b), { size: 16 }),
+      isExternal(b) ? el('span', { 'class': 'st-ext-badge', title: t('external') }, icon('role-external', { size: 10 })) : null);
+    var tierNode = b.tier ? el('span', { 'class': 'st-tier-wrap', title: b.tier }, icon(tierIcon(b.tier))) : null;
+    return el('div', { 'class': 'st-bot-row' },
+      roleNode,
+      el('span', { 'class': 'st-bot-role st-grow', title: b.role, text: b.role }),
+      tierNode,
+      contextRingNode(b.contextPercent),
+      b.shortModel ? el('span', { 'class': 'st-chip', text: b.shortModel }) : null,
+      el('span', { 'class': 'st-muted', text: dur(b.durationMs) }),
+      statusIconNode(b.status, b.status));
+  }
+
+  function botDetailDrawer(b) {
+    var det = [];
+    if (b.task) det.push(el('div', { 'class': 'st-muted' }, el('b', { text: t('botBrief') + ': ' }), b.task));
+    if (b.totalTokens) det.push(el('div', { 'class': 'st-muted', text: num(b.totalTokens) + ' ' + t('tokens') + ' \u00b7 ' + (b.requests || 0) + ' ' + t('requests') }));
+    if (b.status === 'running' && b.currentTool) det.push(toolRow(b.currentTool, true));
+    if (b.recentTools && b.recentTools.length) {
+      b.recentTools.forEach(function (rt) { det.push(toolRow(rt, false)); });
+    }
+    return el('div', { 'class': 'st-bot-drawer' },
+      el('div', { 'class': 'st-bot-drawer-head' },
+        el('span', { 'class': 'st-bot-role st-grow', text: t('botDetailTitle') + ': ' + b.role }),
+        b.boardTaskId ? el('span', { 'class': 'st-chip', 'data-tone': 'accent', text: b.boardTaskId }) : null,
+        el('span', {
+          'class': 'st-chip',
+          'data-tone': b.waitingUser ? 'warn' : (b.status === 'running' ? 'accent' : (b.status === 'failed' ? 'err' : null)),
+          text: b.waitingUser ? t('botWaitingChip') : botPhaseLabel(b.livePhase)
+        }),
+        el('button', {
+          'class': 'st-chip', type: 'button', text: '\u00d7',
+          onclick: function () { botSelectedId = ''; if (lastSnap) render(lastSnap); }
+        })),
+      det.length ? det : el('div', { 'class': 'st-muted', text: t('noTools') }));
+  }
+
   function botsSection(snap) {
+    if (botEdgeObserver) { botEdgeObserver.disconnect(); botEdgeObserver = null; }
+    botCanvasRef = null;
     var bots = snap.bots || [];
+    botNodesRef = bots;
     var bs = snap.botSummary || { total: bots.length, running: 0, done: 0, failed: 0, percent: 0, toolCount: 0, toolErrors: 0, totalTokens: 0, requests: 0 };
     var nodes = [];
-    if (bots.length) {
+    var hostLabel = (snap.session && snap.session.host) || 'agent';
+
+    if (!bots.length) {
+      if (botLayout === 'graph') {
+        // Scheme C: single-layer merged Director standby card
+        var standbySub = el('div', { 'class': 'st-bot-standby-sub' },
+          icon('role-external', { size: 12 }),
+          el('span', { text: t('botStandby') }));
+        var dirCard = el('div', { 'class': 'st-bot-node', 'data-s': 'director', 'data-node-id': '__director__' },
+          el('div', { 'class': 'st-bot-row' },
+            icon('role-director', { size: 16 }),
+            el('span', { 'class': 'st-bot-role st-grow', text: t('botDirector') + ' (' + hostLabel + ')' }),
+            el('span', { 'class': 'st-chip', text: t((snap.session && snap.session.phase === 'running') ? 'running' : 'idle') })),
+          standbySub);
+        nodes.push(el('div', { 'class': 'st-bot-canvas-wrap', 'data-capped': 'false' },
+          el('div', { 'class': 'st-bot-canvas' },
+            el('div', { 'class': 'st-bot-grid', 'data-single': 'true' }, dirCard))));
+      } else {
+        nodes.push(el('div', { 'class': 'st-muted', text: t('noBots') }));
+      }
+    } else {
       var pctW = function (n) { return (bs.total > 0 ? (n / bs.total * 100) : 0) + '%'; };
       var rBar = el('div', { 'class': 'st-bar' },
         el('i', { 'class': 'done' }), el('i', { 'class': 'run' }), el('i', { 'class': 'fail' }));
@@ -2004,74 +2426,217 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
         rBar,
         el('div', { 'class': 'st-bot-rollup-meta' }, metaParts.map(function (p) { return el('span', { text: p }); }))));
 
-      bots.forEach(function (b) {
-        var tags = [];
-        if (b.type && b.type !== b.role) tags.push(el('span', { 'class': 'st-chip', text: b.type }));
-        if (b.tier) tags.push(el('span', { 'class': 'st-chip', text: b.tier }));
-        if (b.external) tags.push(el('span', { 'class': 'st-chip', 'data-tone': 'warn', text: t('external') }));
-        tags.push(el('span', {
-          'class': 'st-chip',
-          'data-tone': b.status === 'running' ? 'accent' : (b.status === 'failed' ? 'err' : null),
-          text: botPhaseLabel(b.livePhase)
-        }));
-        if (b.toolCount) {
-          tags.push(el('span', { 'class': 'st-chip', text: b.toolCount + ' ' + t('botToolsUnit') }));
-        }
-        if (b.toolErrors) {
-          tags.push(el('span', { 'class': 'st-chip', 'data-tone': 'err', text: b.toolErrors + ' ' + t('errors') }));
-        }
-        if (b.steps && b.steps.total) {
-          tags.push(el('span', { 'class': 'st-chip', text: b.steps.done + '/' + b.steps.total }));
-        }
+      if (bots.length >= 4) {
+        var fDefs = [
+          ['all', t('botFilterAll')],
+          ['running', t('botFilterRunning')],
+          ['alert', t('botFilterAlert')],
+          ['external', t('botFilterExternal')],
+          ['done', t('botFilterDone')]
+        ];
+        nodes.push(el('div', { 'class': 'st-bot-filter' },
+          fDefs.map(function (pair) {
+            return el('button', {
+              'class': 'st-pill', type: 'button', 'data-active': botFilter === pair[0] ? 'true' : 'false',
+              text: pair[1],
+              onclick: function () { botFilter = pair[0]; if (lastSnap) render(lastSnap); }
+            });
+          }),
+          el('input', {
+            'class': 'st-bot-search', type: 'search', placeholder: t('botSearchPh'), value: botSearch,
+            oninput: function (e) { botSearch = (e && e.target && e.target.value) || ''; if (lastSnap) render(lastSnap); }
+          })));
+      }
 
-        var bBar = el('div', { 'class': 'st-bot-bar', 'data-s': b.status }, el('i', null));
-        if (b.status === 'running') {
-          if (b.steps && b.steps.total) bBar.children[0].style.width = b.steps.percent + '%';
-          else bBar.setAttribute('data-indet', 'true');
-        }
+      var filtered = bots.filter(botMatchesFilter);
 
-        var roleTip = [b.role, b.type, b.external ? t('external') : ''].filter(Boolean).join(' \u00b7 ');
-        var roleNode = el('span', { 'class': 'st-role-wrap', title: roleTip },
-          icon(roleIcon(b), { size: 16 }),
-          isExternal(b) ? el('span', { 'class': 'st-ext-badge', title: t('external') }, icon('role-external', { size: 10 })) : null);
-        var tierNode = b.tier ? el('span', { 'class': 'st-tier-wrap', title: b.tier }, icon(tierIcon(b.tier))) : null;
-        var isExpanded = Boolean(botOpen[b.id]);
-        var cardBtn = el('button', {
-          'class': 'st-mem-btn', type: 'button', 'aria-expanded': isExpanded ? 'true' : 'false',
-          onclick: function () { botOpen[b.id] = !botOpen[b.id]; render(lastSnap); }
+      if (botLayout === 'graph') {
+        var svgLayer = document.createElementNS(SVG_NS, 'svg');
+        svgLayer.setAttribute('class', 'st-bot-edges');
+        svgLayer.setAttribute('aria-hidden', 'true');
+        var canvasEl = el('div', { 'class': 'st-bot-canvas' }, svgLayer);
+        var focusId = botHoverId || botSelectedId;
+        var chainSet = computeBotChain(bots, focusId);
+
+        // L0 Director band
+        var dirNode = el('div', {
+          'class': 'st-bot-node', 'data-s': 'director', 'data-node-id': '__director__',
+          'data-dim': (chainSet && !chainSet['__director__']) ? 'true' : null
         },
           el('div', { 'class': 'st-bot-row' },
-            roleNode,
-            el('span', { 'class': 'st-bot-role st-grow', title: b.role, text: b.role }),
-            tierNode,
-            contextRingNode(b.contextPercent),
-            b.shortModel ? el('span', { 'class': 'st-chip', text: b.shortModel }) : null,
-            el('span', { 'class': 'st-muted', text: dur(b.durationMs) }),
-            statusIconNode(b.status, b.status)),
-          tags.length ? el('div', { 'class': 'st-tag-row' }, tags) : null,
-          bBar,
-          b.activityLine ? el('div', { 'class': 'st-bot-act', title: b.activityLine, text: b.activityLine }) : null);
+            icon('role-director', { size: 15 }),
+            el('span', { 'class': 'st-bot-role st-grow', text: t('botDirector') + ' (' + hostLabel + ')' }),
+            el('span', { 'class': 'st-chip', 'data-tone': bs.running > 0 ? 'accent' : null, text: bs.running > 0 ? (bs.running + ' ' + t('active')) : t('idle') })));
+        canvasEl.appendChild(el('div', { 'class': 'st-bot-band' },
+          el('div', { 'class': 'st-bot-band-head' }, el('span', { text: t('botLayer0') })),
+          el('div', { 'class': 'st-bot-grid', 'data-single': 'true' }, dirNode)));
 
-        var cardChildren = [cardBtn];
-        if (isExpanded) {
-          var det = [];
-          if (b.task) det.push(el('div', { 'class': 'st-muted' }, el('b', { text: t('botBrief') + ': ' }), b.task));
-          if (b.totalTokens) det.push(el('div', { 'class': 'st-muted', text: num(b.totalTokens) + ' ' + t('tokens') + ' \u00b7 ' + (b.requests || 0) + ' ' + t('requests') }));
-          if (b.status === 'running' && b.currentTool) det.push(toolRow(b.currentTool, true));
-          if (b.recentTools && b.recentTools.length) {
-            b.recentTools.forEach(function (rt) { det.push(toolRow(rt, false)); });
+        var layerNames = { 1: t('botLayer1'), 2: t('botLayer2'), 3: t('botLayer3') };
+        [1, 2, 3].forEach(function (layer) {
+          var ln = filtered.filter(function (b) { return (b.graphLayer || 2) === layer; });
+          if (!ln.length) return;
+          var doneList = ln.filter(function (b) { return b.status === 'done' && !b.waitingUser; });
+          var actList = ln.filter(function (b) { return b.status !== 'done' || b.waitingUser; });
+          var expandedDone = Boolean(botDoneExpanded[layer]);
+          var shown = ln;
+          var hiddenCount = 0;
+          if (!expandedDone && doneList.length > 4) {
+            shown = actList.concat(doneList.slice(0, 4));
+            hiddenCount = doneList.length - 4;
           }
-          if (det.length) cardChildren.push(el('div', { 'class': 'st-bot-details' }, det));
+          var cardNodes = shown.map(function (b) {
+            var vst = botNodeVisualStatus(b);
+            var isDim = chainSet && !chainSet[b.id] && vst !== 'failed' && vst !== 'waiting';
+            var tags = [];
+            if (b.boardTaskId) tags.push(el('span', { 'class': 'st-chip', 'data-tone': 'accent', text: b.boardTaskId }));
+            if (b.external) tags.push(el('span', { 'class': 'st-chip', 'data-tone': 'warn', text: t('external') }));
+            tags.push(el('span', {
+              'class': 'st-chip',
+              'data-tone': vst === 'waiting' ? 'warn' : (vst === 'running' ? 'accent' : (vst === 'failed' ? 'err' : null)),
+              text: b.waitingUser ? t('botWaitingChip') : botPhaseLabel(b.livePhase)
+            }));
+            if (b.toolErrors) tags.push(el('span', { 'class': 'st-chip', 'data-tone': 'err', text: b.toolErrors + ' ' + t('errors') }));
+            var btn = el('button', {
+              'class': 'st-bot-node', type: 'button',
+              'data-node-id': b.id, 'data-s': vst,
+              'data-external': isExternal(b) ? 'true' : null,
+              'data-selected': botSelectedId === b.id ? 'true' : null,
+              'data-dim': isDim ? 'true' : null,
+              onmouseenter: function () { botHoverId = b.id; applyBotChainHighlight(); },
+              onmouseleave: function () { if (botHoverId === b.id) { botHoverId = ''; applyBotChainHighlight(); } },
+              onclick: function () { botSelectedId = (botSelectedId === b.id) ? '' : b.id; if (lastSnap) render(lastSnap); }
+            },
+              botRoleRow(b),
+              el('div', { 'class': 'st-tag-row' }, tags));
+            return btn;
+          });
+          if (hiddenCount > 0) {
+            cardNodes.push(el('button', {
+              'class': 'st-bot-fold-btn', type: 'button',
+              text: t('botMoreDone').replace('{n}', String(hiddenCount)),
+              onclick: function () { botDoneExpanded[layer] = true; if (lastSnap) render(lastSnap); }
+            }));
+          }
+          canvasEl.appendChild(el('div', { 'class': 'st-bot-band' },
+            el('div', { 'class': 'st-bot-band-head' },
+              el('span', { text: layerNames[layer] }),
+              el('span', { text: String(ln.length) })),
+            el('div', { 'class': 'st-bot-grid', 'data-single': cardNodes.length === 1 ? 'true' : null }, cardNodes)));
+        });
+
+        botCanvasRef = canvasEl;
+        nodes.push(el('div', { 'class': 'st-bot-canvas-wrap', 'data-capped': botCapped ? 'true' : 'false' }, canvasEl));
+        nodes.push(botLegendRow());
+        var selBot = bots.find(function (b) { return b.id === botSelectedId; });
+        if (selBot) nodes.push(botDetailDrawer(selBot));
+        else nodes.push(el('div', { 'class': 'st-muted', text: t('botDetailHint') }));
+
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(function () { drawBotGraphEdges(canvasEl, bots, chainSet); });
         }
-        nodes.push(el('div', { 'class': 'st-bot' }, cardChildren));
-      });
-    } else {
-      nodes.push(el('div', { 'class': 'st-muted', text: t('noBots') }));
+        if (typeof ResizeObserver === 'function') {
+          botEdgeObserver = new ResizeObserver(function () {
+            drawBotGraphEdges(canvasEl, bots, computeBotChain(bots, botHoverId || botSelectedId));
+          });
+          botEdgeObserver.observe(canvasEl);
+        }
+      } else {
+        filtered.forEach(function (b) {
+          var tags = [];
+          if (b.type && b.type !== b.role) tags.push(el('span', { 'class': 'st-chip', text: b.type }));
+          if (b.tier) tags.push(el('span', { 'class': 'st-chip', text: b.tier }));
+          if (b.external) tags.push(el('span', { 'class': 'st-chip', 'data-tone': 'warn', text: t('external') }));
+          tags.push(el('span', {
+            'class': 'st-chip',
+            'data-tone': b.status === 'running' ? 'accent' : (b.status === 'failed' ? 'err' : null),
+            text: botPhaseLabel(b.livePhase)
+          }));
+          if (b.toolCount) tags.push(el('span', { 'class': 'st-chip', text: b.toolCount + ' ' + t('botToolsUnit') }));
+          if (b.toolErrors) tags.push(el('span', { 'class': 'st-chip', 'data-tone': 'err', text: b.toolErrors + ' ' + t('errors') }));
+          if (b.steps && b.steps.total) tags.push(el('span', { 'class': 'st-chip', text: b.steps.done + '/' + b.steps.total }));
+
+          var bBar = el('div', { 'class': 'st-bot-bar', 'data-s': b.status }, el('i', null));
+          if (b.status === 'running') {
+            if (b.steps && b.steps.total) bBar.children[0].style.width = b.steps.percent + '%';
+            else bBar.setAttribute('data-indet', 'true');
+          }
+
+          var isExpanded = Boolean(botOpen[b.id]);
+          var cardBtn = el('button', {
+            'class': 'st-mem-btn', type: 'button', 'aria-expanded': isExpanded ? 'true' : 'false',
+            onclick: function () { botOpen[b.id] = !botOpen[b.id]; render(lastSnap); }
+          },
+            botRoleRow(b),
+            tags.length ? el('div', { 'class': 'st-tag-row' }, tags) : null,
+            bBar,
+            b.activityLine ? el('div', { 'class': 'st-bot-act', title: b.activityLine, text: b.activityLine }) : null);
+
+          var cardChildren = [cardBtn];
+          if (isExpanded) {
+            var det = [];
+            if (b.task) det.push(el('div', { 'class': 'st-muted' }, el('b', { text: t('botBrief') + ': ' }), b.task));
+            if (b.totalTokens) det.push(el('div', { 'class': 'st-muted', text: num(b.totalTokens) + ' ' + t('tokens') + ' \u00b7 ' + (b.requests || 0) + ' ' + t('requests') }));
+            if (b.status === 'running' && b.currentTool) det.push(toolRow(b.currentTool, true));
+            if (b.recentTools && b.recentTools.length) {
+              b.recentTools.forEach(function (rt) { det.push(toolRow(rt, false)); });
+            }
+            if (det.length) cardChildren.push(el('div', { 'class': 'st-bot-details' }, det));
+          }
+          nodes.push(el('div', { 'class': 'st-bot' }, cardChildren));
+        });
+      }
     }
+
     var headCount = bots.length
       ? (bs.running > 0 ? (bs.running + ' ' + t('active') + ' \u00b7 ' + (bs.done + bs.failed) + '/' + bs.total) : ((bs.done + bs.failed) + '/' + bs.total + ' ' + t('done')))
       : null;
-    return section('bots', t('bots'), headCount, nodes);
+    var sec = section('bots', t('bots'), headCount, nodes);
+    var sumEl = sec.children[0];
+    if (sumEl) {
+      var capBtn = (botLayout === 'graph' && bots.length > 0)
+        ? el('button', {
+            'class': 'st-bot-cap-btn', type: 'button',
+            title: botCapped ? t('botCapOn') : t('botCapOff'),
+            'aria-label': botCapped ? t('botCapOn') : t('botCapOff'),
+            'data-active': botCapped ? 'true' : 'false',
+            onclick: function (e) {
+              e.preventDefault(); e.stopPropagation();
+              botCapped = !botCapped;
+              try { localStorage.setItem(BOT_CAP_KEY, botCapped ? '1' : '0'); } catch (err) {}
+              if (lastSnap) render(lastSnap);
+            }
+          }, botUiIconSvg(botCapped ? 'cap' : 'uncap'))
+        : null;
+      var togGrp = el('span', {
+        'class': 'st-board-toggle-grp',
+        onclick: function (e) { e.preventDefault(); e.stopPropagation(); }
+      },
+        el('button', {
+          'class': 'st-board-toggle-btn', type: 'button',
+          title: t('botGraphView'), 'aria-label': t('botGraphView'),
+          'data-active': botLayout === 'graph' ? 'true' : 'false',
+          onclick: function (e) {
+            e.preventDefault(); e.stopPropagation();
+            botLayout = 'graph';
+            try { localStorage.setItem(BOT_LAYOUT_KEY, 'graph'); } catch (err) {}
+            if (lastSnap) render(lastSnap);
+          }
+        }, botUiIconSvg('graph')),
+        el('button', {
+          'class': 'st-board-toggle-btn', type: 'button',
+          title: t('botListView'), 'aria-label': t('botListView'),
+          'data-active': botLayout === 'list' ? 'true' : 'false',
+          onclick: function (e) {
+            e.preventDefault(); e.stopPropagation();
+            botLayout = 'list';
+            try { localStorage.setItem(BOT_LAYOUT_KEY, 'list'); } catch (err) {}
+            if (lastSnap) render(lastSnap);
+          }
+        }, botUiIconSvg('list')));
+      if (capBtn) sumEl.appendChild(capBtn);
+      sumEl.appendChild(togGrp);
+    }
+    return sec;
   }
 
   function toolRow(x, running) {
