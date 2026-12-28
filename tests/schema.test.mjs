@@ -94,4 +94,33 @@ describe('normalizeEvent', () => {
     assert.equal(ev.tasks[0].subtasks[1].status, 'todo');
     assert.ok(!ev.tasks[0].subtasks[1].title.includes('ssss'));
   });
+
+  test('preserves valid parentBotId and rejects invalid chars on bot.start and bot.link', () => {
+    const badStartEv = normalizeEvent({
+      kind: 'bot.start',
+      session: 's1',
+      id: 'child-1',
+      parentBotId: 'parent_01 bad/chars',
+      role: 'Worker',
+    });
+    assert.equal(badStartEv.parentBotId, '');
+
+    const okStartEv = normalizeEvent({
+      kind: 'bot.start',
+      session: 's1',
+      id: 'child-1',
+      parentBotId: 'parent_01.ok-id',
+      role: 'Worker',
+    });
+    assert.equal(okStartEv.parentBotId, 'parent_01.ok-id');
+
+    const linkEv = normalizeEvent({
+      kind: 'bot.link',
+      session: 's1',
+      id: 'child-2',
+      childSession: 'sub-2',
+      parentBotId: 'parent-02',
+    });
+    assert.equal(linkEv.parentBotId, 'parent-02');
+  });
 });

@@ -186,6 +186,10 @@ describe('dispatch hub HTTP and SSE server', () => {
       assert.ok(html.includes('st-bot-node-meta'));
       assert.ok(html.includes('st-bot-dur'));
       assert.ok(html.includes('data-edge-mode'));
+      assert.ok(html.includes('data-fold-layer'));
+      assert.ok(html.includes('botSearchEl'));
+      assert.ok(!html.includes("'data-bot-layout': 1"));
+      assert.match(html, /@media \(prefers-reduced-motion: reduce\)[^{]*\{[^}]*\.st-edge-flow/);
       assert.ok(html.includes('botGraphView'));
       assert.ok(html.includes('botStandby'));
       assert.ok(html.includes('data-capped'));

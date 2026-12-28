@@ -283,7 +283,7 @@ html[data-theme] body {
 .st-bot-bar[data-s="failed"] > i { width: 100%; background: var(--st-err); }
 .st-bot-bar[data-indet="true"] > i { width: 38%; animation: st-sweep 1.5s ease-in-out infinite; }
 @keyframes st-sweep { 0% { transform: translateX(-60%); } 50% { transform: translateX(180%); } 100% { transform: translateX(-60%); } }
-@media (prefers-reduced-motion: reduce) { .st-bar > i.run, .st-bot-bar[data-indet="true"] > i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .st-bar > i.run, .st-bot-bar[data-indet="true"] > i, .st-edge-flow { animation: none; } }
 .st-bot-act { font-size: 11.5px; color: var(--st-fg); opacity: 0.9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-bot-details { margin-top: 3px; padding-top: 5px; border-top: 1px dashed var(--st-border); display: flex; flex-direction: column; gap: 4px; }
 .st-i { width: 14px; height: 14px; display: inline-block; vertical-align: -2px; flex: none; }
@@ -707,7 +707,7 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
 .st-board-track::-webkit-scrollbar-thumb { background: var(--st-border); border-radius: 3px; }
 .st-board-track::-webkit-scrollbar-track { background: transparent; }
 .st-board-col {
-  flex: 0 0 232px; min-width: 232px; display: flex; flex-direction: column; gap: 6px;
+  flex: 0 0 min(232px, calc(100% - 14px)); min-width: min(210px, calc(100% - 14px)); box-sizing: border-box; display: flex; flex-direction: column; gap: 6px;
   border: 1px solid var(--st-border); border-top: 3px solid var(--st-muted);
   border-radius: 7px; background: var(--st-surface-2); padding: 8px 9px;
   scroll-snap-align: start; box-shadow: var(--st-shadow);
@@ -776,9 +776,10 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
 .st-col-more:hover { text-decoration: underline; }
 .st-col-foot {
   margin-top: auto; padding-top: 6px; border-top: 1px dashed var(--st-border);
-  display: flex; align-items: center; justify-content: space-between;
-  font-size: 10.5px; color: var(--st-muted); gap: 6px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  font-size: 10.5px; color: var(--st-muted); gap: 4px 6px;
 }
+.st-col-foot > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .st-board-list { display: flex; flex-direction: column; gap: 5px; }
 .st-board-lrow {
   border: 1px solid var(--st-border); border-left: 3px solid var(--st-muted);
@@ -882,7 +883,7 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
       botFilterAll: 'All', botFilterRunning: 'Active', botFilterAlert: 'Alert', botFilterExternal: 'External', botFilterDone: 'Done',
       botSearchPh: 'Filter Bot / T#\u2026', botMoreDone: '+{n} done',
       botDetailHint: 'Hover a node to trace chain; click for details.', botDetailTitle: 'Details',
-      botLegWait: 'Waiting', botLegActive: 'Active', botLegDone: 'Done', botLegPending: 'Pending',
+      botLegWait: 'Needs you', botLegActive: 'Active', botLegDone: 'Done', botLegPending: 'Pending',
       botLegExt: 'External', botLegSub: 'Sub-bot', botWaitingChip: 'Waiting'
     },
     zh: {
@@ -950,7 +951,7 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
       botFilterAll: '\u5168\u90e8', botFilterRunning: '\u6d3b\u8dc3', botFilterAlert: '\u5f02\u5e38', botFilterExternal: '\u5916\u90e8', botFilterDone: '\u5b8c\u6210',
       botSearchPh: '\u7b5b\u9009 Bot / T#\u2026', botMoreDone: '+{n} \u5df2\u5b8c\u6210',
       botDetailHint: '\u60ac\u505c\u8282\u70b9\u9ad8\u4eae\u4e0a\u4e0b\u6e38\u6574\u94fe\uff0c\u70b9\u51fb\u8282\u70b9\u5c55\u5f00\u8be6\u60c5\u3002', botDetailTitle: '\u8be6\u60c5',
-      botLegWait: '\u5f85\u5904\u7406', botLegActive: '\u6d3b\u8dc3', botLegDone: '\u5b8c\u6210', botLegPending: '\u7b49\u5f85',
+      botLegWait: '\u7b49\u4f60\u5904\u7406', botLegActive: '\u6d3b\u8dc3', botLegDone: '\u5b8c\u6210', botLegPending: '\u5f85\u542f\u52a8',
       botLegExt: '\u5916\u90e8', botLegSub: '\u5b50\u4ee3\u7406', botWaitingChip: '\u7b49\u4f60\u5904\u7406'
     }
   };
@@ -964,7 +965,7 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
     'data-kind': 1, 'data-zero': 1, 'data-cat': 1, 'data-warn-icon': 1, 'data-fallback': 1,
     'data-theme': 1, 'data-theme-source': 1, 'data-sync-state': 1, 'data-attribution': 1,
     'data-task-id': 1, 'data-board-layout': 1, 'data-locked': 1, 'data-verdict': 1, 'data-diff': 1,
-    'data-bot-layout': 1, 'data-capped': 1, 'data-node-id': 1, 'data-external': 1, 'data-selected': 1, 'data-dim': 1, 'data-single': 1, 'data-layer': 1, 'data-edge-mode': 1
+    'data-capped': 1, 'data-node-id': 1, 'data-external': 1, 'data-selected': 1, 'data-dim': 1, 'data-single': 1, 'data-layer': 1, 'data-edge-mode': 1, 'data-fold-layer': 1
   };
   var BOARD_LAYOUT_KEY = 'orchestra-kit.boardLayout';
   var boardLayout = (function () {
@@ -1275,6 +1276,10 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
       clearTimeout(memTimer);
       memTimer = setTimeout(function () { renderMemoryBody(); }, 100);
     }
+  });
+  var botSearchEl = el('input', {
+    'class': 'st-bot-search', type: 'search', placeholder: t('botSearchPh'),
+    oninput: function () { botSearch = botSearchEl.value || ''; if (lastSnap) render(lastSnap); }
   });
   var memSec = el('details', { 'class': 'st-sec', 'data-key': 'memory', open: openState.memory },
     el('summary', null, icon('sec-memory', { cls: 'st-sec-ic' }), el('span', { text: t('memoryTitle') }), memCountEl),
@@ -2131,6 +2136,12 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
         selected = sel.value;
         memState.loadedKey = '';
         memState.expandedId = '';
+        botFilter = 'all';
+        botSearch = '';
+        botSearchEl.value = '';
+        botSelectedId = '';
+        botHoverId = '';
+        botDoneExpanded = {};
         connect();
         if (openState.memory) loadMemoryOverview(true);
       });
@@ -2234,8 +2245,8 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
   }
 
   function botNodeVisualStatus(b) {
-    if (b.waitingUser) return 'waiting';
     if (b.status === 'failed') return 'failed';
+    if (b.waitingUser) return 'waiting';
     if (b.status === 'running') return 'running';
     if (b.status === 'done') return 'done';
     return 'todo';
@@ -2335,19 +2346,34 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
         if (br && br.width && br.height) bandRects[band.getAttribute('data-layer')] = br;
       });
     }
+    var foldEls = {};
+    if (typeof canvasEl.querySelectorAll === 'function') {
+      canvasEl.querySelectorAll('[data-fold-layer]').forEach(function (elm) {
+        foldEls[elm.getAttribute('data-fold-layer')] = elm;
+      });
+    }
     var layerById = { '__director__': 0 };
     bots.forEach(function (b) { layerById[b.id] = b.graphLayer || 2; });
 
     var grouped = {};
+    var seenEdgeKey = {};
     bots.forEach(function (child) {
       var ce = nodeEls[child.id];
       if (!ce || typeof ce.getBoundingClientRect !== 'function') return;
       var ps = Array.isArray(child.parentBotIds) && child.parentBotIds.length ? child.parentBotIds : ['__director__'];
       ps.forEach(function (pid) {
-        var pe = nodeEls[pid];
-        if (!pe || typeof pe.getBoundingClientRect !== 'function') return;
         var pLayer = Object.prototype.hasOwnProperty.call(layerById, pid) ? layerById[pid] : 0;
         var cLayer = Object.prototype.hasOwnProperty.call(layerById, child.id) ? layerById[child.id] : 2;
+        var pe = nodeEls[pid];
+        var viaFold = false;
+        if (!pe && pid !== '__director__' && foldEls[String(pLayer)]) {
+          pe = foldEls[String(pLayer)];
+          viaFold = true;
+        }
+        if (!pe || typeof pe.getBoundingClientRect !== 'function') return;
+        var dedupeId = (viaFold ? ('fold:' + pLayer) : pid) + '->' + child.id;
+        if (seenEdgeKey[dedupeId]) return;
+        seenEdgeKey[dedupeId] = true;
         var key = pLayer + '->' + cLayer;
         if (!grouped[key]) grouped[key] = { pLayer: pLayer, cLayer: cLayer, edges: [] };
         grouped[key].edges.push({
@@ -2357,6 +2383,7 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
           ce: ce,
           pLayer: pLayer,
           cLayer: cLayer,
+          viaFold: viaFold,
           st: botNodeVisualStatus(child)
         });
       });
@@ -2443,9 +2470,32 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
         var x2 = r2.left + r2.width / 2 - cRect.left;
         var y2 = r2.top - cRect.top;
         var d;
-        if (gap > 1) {
+        var edgeMode = ed.viaFold ? 'fold' : 'direct';
+        if (gap === 0) {
+          var sameRow = Math.abs((r1.top + r1.height / 2) - (r2.top + r2.height / 2)) < Math.max(r1.height, r2.height) * 0.6;
+          if (sameRow) {
+            var leftFirst = r1.left <= r2.left;
+            var sx = (leftFirst ? r1.right : r1.left) - cRect.left;
+            var ex = (leftFirst ? r2.left : r2.right) - cRect.left;
+            var sy = r1.top + r1.height / 2 - cRect.top;
+            var ey = r2.top + r2.height / 2 - cRect.top;
+            var midX = (sx + ex) / 2;
+            var archY = Math.max(8, Math.min(r1.top, r2.top) - cRect.top - 10);
+            d = 'M ' + sx.toFixed(1) + ' ' + sy.toFixed(1) + ' Q ' + midX.toFixed(1) + ' ' + archY.toFixed(1) + ', ' + ex.toFixed(1) + ' ' + ey.toFixed(1);
+          } else {
+            var sideDir = (r1.left + r1.width / 2) <= (cRect.width / 2) ? -1 : 1;
+            var sxV = (sideDir < 0 ? r1.left : r1.right) - cRect.left;
+            var exV = (sideDir < 0 ? r2.left : r2.right) - cRect.left;
+            var syV = r1.top + r1.height / 2 - cRect.top;
+            var eyV = r2.top + r2.height / 2 - cRect.top;
+            var rawCX = (sideDir < 0 ? Math.min(sxV, exV) - 18 : Math.max(sxV, exV) + 18);
+            var clampedCX = Math.max(10, Math.min(cRect.width - 10, rawCX));
+            d = 'M ' + sxV.toFixed(1) + ' ' + syV.toFixed(1) + ' Q ' + clampedCX.toFixed(1) + ' ' + ((syV + eyV) / 2).toFixed(1) + ', ' + exV.toFixed(1) + ' ' + eyV.toFixed(1);
+          }
+        } else if (gap > 1) {
           var side = x2 >= x1 ? 1 : -1;
-          var ctrlX = x1 + side * Math.max(92, Math.abs(x2 - x1) * 0.9);
+          var rawCtrlX = x1 + side * Math.max(92, Math.abs(x2 - x1) * 0.9);
+          var ctrlX = Math.max(10, Math.min(cRect.width - 10, rawCtrlX));
           d = 'M ' + x1.toFixed(1) + ' ' + y1.toFixed(1)
             + ' C ' + ctrlX.toFixed(1) + ' ' + (y1 + 18).toFixed(1)
             + ', ' + ctrlX.toFixed(1) + ' ' + (y2 - 24).toFixed(1)
@@ -2458,11 +2508,11 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
             + ', ' + x2.toFixed(1) + ' ' + y2.toFixed(1);
         }
         var color = (!inChain && st !== 'failed' && st !== 'waiting') ? 'var(--st-border)' : botEdgeColor(st);
-        var dash = st === 'todo' ? '2 4' : '6 4';
+        var dash = (st === 'todo' || ed.viaFold) ? '2 4' : '6 4';
         var sw = (inChain && chainSet) ? 2.2 : (st === 'running' || st === 'waiting' || st === 'failed' ? 1.8 : 1.35);
         var op = (!inChain && st !== 'failed' && st !== 'waiting') ? 0.18 : (inChain && chainSet ? 0.92 : (st === 'todo' ? 0.55 : 0.88));
         var flow = inChain && (st === 'running' || st === 'waiting');
-        appendBotEdgePath(svg, d, color, dash, sw, op, flow, 'direct');
+        appendBotEdgePath(svg, d, color, dash, sw, op, flow, edgeMode);
       });
     });
   }
@@ -2482,15 +2532,17 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
 
   function botMatchesFilter(b) {
     var vst = botNodeVisualStatus(b);
+    var statusOk = true;
     if (vst === 'failed' || vst === 'waiting') {
-      if (botFilter === 'external') return isExternal(b);
-      if (botFilter === 'done') return false;
-      return true;
+      if (botFilter === 'external') statusOk = isExternal(b);
+      else if (botFilter === 'done') statusOk = false;
+    } else {
+      if (botFilter === 'running' && b.status !== 'running') statusOk = false;
+      else if (botFilter === 'alert') statusOk = false;
+      else if (botFilter === 'external' && !isExternal(b)) statusOk = false;
+      else if (botFilter === 'done' && b.status !== 'done') statusOk = false;
     }
-    if (botFilter === 'running' && b.status !== 'running') return false;
-    if (botFilter === 'alert') return false;
-    if (botFilter === 'external' && !isExternal(b)) return false;
-    if (botFilter === 'done' && b.status !== 'done') return false;
+    if (!statusOk) return false;
     if (botSearch.trim()) {
       var q = botSearch.trim().toLowerCase();
       return ((b.role || '') + ' ' + (b.boardTaskId || '') + ' ' + (b.task || '')).toLowerCase().indexOf(q) !== -1;
@@ -2564,8 +2616,8 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
         b.boardTaskId ? el('span', { 'class': 'st-chip', 'data-tone': 'accent', text: b.boardTaskId }) : null,
         el('span', {
           'class': 'st-chip',
-          'data-tone': b.waitingUser ? 'warn' : (b.status === 'running' ? 'accent' : (b.status === 'failed' ? 'err' : null)),
-          text: b.waitingUser ? t('botWaitingChip') : botPhaseLabel(b.livePhase)
+          'data-tone': botNodeVisualStatus(b) === 'waiting' ? 'warn' : (b.status === 'running' ? 'accent' : (b.status === 'failed' ? 'err' : null)),
+          text: botNodeVisualStatus(b) === 'waiting' ? t('botWaitingChip') : botPhaseLabel(b.livePhase)
         }),
         el('button', {
           'class': 'st-chip', type: 'button', text: '\u00d7',
@@ -2628,6 +2680,7 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
           ['external', t('botFilterExternal')],
           ['done', t('botFilterDone')]
         ];
+        if (botSearchEl.value !== botSearch) botSearchEl.value = botSearch;
         nodes.push(el('div', { 'class': 'st-bot-filter' },
           fDefs.map(function (pair) {
             return el('button', {
@@ -2636,13 +2689,10 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
               onclick: function () { botFilter = pair[0]; if (lastSnap) render(lastSnap); }
             });
           }),
-          el('input', {
-            'class': 'st-bot-search', type: 'search', placeholder: t('botSearchPh'), value: botSearch,
-            oninput: function (e) { botSearch = (e && e.target && e.target.value) || ''; if (lastSnap) render(lastSnap); }
-          })));
+          botSearchEl));
       }
 
-      var filtered = bots.filter(botMatchesFilter);
+      var filtered = bots.length >= 4 ? bots.filter(botMatchesFilter) : bots;
 
       if (botLayout === 'graph') {
         var svgLayer = document.createElementNS(SVG_NS, 'svg');
@@ -2687,7 +2737,7 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
             tags.push(el('span', {
               'class': 'st-chip',
               'data-tone': vst === 'waiting' ? 'warn' : (vst === 'running' ? 'accent' : (vst === 'failed' ? 'err' : null)),
-              text: b.waitingUser ? t('botWaitingChip') : botPhaseLabel(b.livePhase)
+              text: vst === 'waiting' ? t('botWaitingChip') : botPhaseLabel(b.livePhase)
             }));
             if (b.toolErrors) tags.push(el('span', { 'class': 'st-chip', 'data-tone': 'err', text: b.toolErrors + ' ' + t('errors') }));
             var btn = el('button', {
@@ -2707,7 +2757,7 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
           });
           if (hiddenCount > 0) {
             cardNodes.push(el('button', {
-              'class': 'st-bot-fold-btn', type: 'button',
+              'class': 'st-bot-fold-btn', type: 'button', 'data-fold-layer': String(layer),
               text: t('botMoreDone').replace('{n}', String(hiddenCount)),
               onclick: function () { botDoneExpanded[layer] = true; if (lastSnap) render(lastSnap); }
             }));
@@ -3174,13 +3224,15 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
         .forEach(function (n) { if (n) frag.appendChild(n); });
     }
     frag.appendChild(brandFooter());
-    var hadSearchFocus = document.activeElement === memSearchEl;
-    var selStart = hadSearchFocus ? memSearchEl.selectionStart : 0;
-    var selEnd = hadSearchFocus ? memSearchEl.selectionEnd : 0;
+    var activeInput = (document.activeElement === memSearchEl || document.activeElement === botSearchEl)
+      ? document.activeElement
+      : null;
+    var selStart = activeInput ? activeInput.selectionStart : 0;
+    var selEnd = activeInput ? activeInput.selectionEnd : 0;
     app.replaceChildren(frag);
-    if (hadSearchFocus && memSearchEl.isConnected) {
-      memSearchEl.focus();
-      try { memSearchEl.setSelectionRange(selStart, selEnd); } catch (e) {}
+    if (activeInput && activeInput.isConnected) {
+      activeInput.focus();
+      try { activeInput.setSelectionRange(selStart, selEnd); } catch (e) {}
     }
   }
 

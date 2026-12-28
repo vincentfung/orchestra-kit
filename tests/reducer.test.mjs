@@ -261,4 +261,32 @@ describe('reducer', () => {
     assert.equal(byId['b-rv'].graphLayer, 3);
     assert.deepEqual(byId['b-rv'].parentBotIds, ['b-a']);
   });
+
+  test('gates waitingUser strictly, preserves parentBotId hierarchy, and breaks parent cycles', () => {
+    const state = createState('graph-s2');
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'graph-s2', id: 'parent-w', role: 'Worker-Parent' }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'graph-s2', id: 'child-w', parentBotId: 'parent-w', role: 'Worker-Child' }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'graph-s2', id: 'done-neg', role: 'Worker-Done' }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.end', session: 'graph-s2', id: 'done-neg', ok: true, note: 'no waiting needed' }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'graph-s2', id: 'fail-neg', role: 'Worker-Fail' }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.end', session: 'graph-s2', id: 'fail-neg', ok: false, note: 'confirmed crash' }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'graph-s2', id: 'wait-pos', role: 'Worker-Wait' }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'graph-s2', id: 'cyc-a', parentBotId: 'cyc-b', role: 'Worker-CycA' }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'graph-s2', id: 'cyc-b', parentBotId: 'cyc-a', role: 'Worker-CycB' }));
+    applyEvent(state, normalizeEvent({
+      kind: 'board.snapshot',
+      session: 'graph-s2',
+      goal: 'Waiting check',
+      tasks: [{ id: 'T9', title: 'Wait user', status: 'blocked', owner: 'Worker-Wait' }],
+    }));
+
+    const snap = buildSnapshot(state, { now: Date.parse('2026-01-01T00:02:00Z') });
+    const byId = Object.fromEntries(snap.bots.map((b) => [b.id, b]));
+    assert.deepEqual(byId['child-w'].parentBotIds, ['parent-w']);
+    assert.equal(byId['done-neg'].waitingUser, false);
+    assert.equal(byId['fail-neg'].waitingUser, false);
+    assert.equal(byId['wait-pos'].waitingUser, true);
+    assert.deepEqual(byId['cyc-a'].parentBotIds, ['__director__']);
+    assert.deepEqual(byId['cyc-b'].parentBotIds, ['__director__']);
+  });
 });
