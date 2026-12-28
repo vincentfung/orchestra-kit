@@ -180,7 +180,12 @@ describe('dispatch hub HTTP and SSE server', () => {
       assert.ok(html.includes('syncQcPass'));
       assert.ok(html.includes('syncBugViewBtn'));
       assert.ok(html.includes('st-bot-canvas-wrap'));
+      assert.ok(html.includes('container-type: inline-size'));
       assert.ok(html.includes('st-bot-edges'));
+      assert.ok(html.includes('st-bot-node-tags'));
+      assert.ok(html.includes('st-bot-node-meta'));
+      assert.ok(html.includes('st-bot-dur'));
+      assert.ok(html.includes('data-edge-mode'));
       assert.ok(html.includes('botGraphView'));
       assert.ok(html.includes('botStandby'));
       assert.ok(html.includes('data-capped'));

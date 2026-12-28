@@ -494,10 +494,11 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto;
 }
-/* Bot Graph View (default), Scheme C empty state, and viewport height cap (v2.2.0) */
+/* Bot Graph View (default), Scheme C empty state, strict grid, 3-tier nodes, bus rail routing (v2.2.0) */
 .st-bot-canvas-wrap {
   position: relative; border-radius: 8px; border: 1px solid var(--st-border);
   overflow: hidden; background: var(--st-bg);
+  container-type: inline-size; container-name: bot-canvas;
 }
 .st-bot-canvas-wrap[data-capped="true"] {
   max-height: 360px; overflow-y: auto;
@@ -505,7 +506,7 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
 .st-bot-canvas-wrap[data-capped="true"]::-webkit-scrollbar { width: 6px; }
 .st-bot-canvas-wrap[data-capped="true"]::-webkit-scrollbar-thumb { background: var(--st-border); border-radius: 3px; }
 .st-bot-canvas {
-  position: relative; display: flex; flex-direction: column; gap: 11px; padding: 8px;
+  position: relative; display: flex; flex-direction: column; gap: 16px; padding: 10px;
   background-color: color-mix(in srgb, var(--st-bg) 85%, transparent);
   background-image: radial-gradient(color-mix(in srgb, var(--st-muted) 22%, transparent) 1px, transparent 1px);
   background-size: 14px 14px;
@@ -518,30 +519,75 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
 .st-edge-flow { animation: st-edge-flow 1.2s linear infinite; }
 .st-bot-band {
   position: relative; z-index: 2; border: 1px solid color-mix(in srgb, var(--st-border) 80%, transparent);
-  border-radius: 7px; background: color-mix(in srgb, var(--st-card) 72%, transparent); padding: 5px 7px 6px;
+  border-radius: 7px; background: color-mix(in srgb, var(--st-card) 88%, transparent); padding: 7px 8px 8px;
 }
 .st-bot-band-head {
-  font-size: 10.5px; color: var(--st-muted); margin-bottom: 5px;
+  font-size: 10.5px; color: var(--st-muted); margin-bottom: 6px;
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
 }
 .st-bot-grid {
-  display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+}
+.st-bot-grid[data-layer="0"] {
+  display: flex;
+  justify-content: center;
+}
+@container bot-canvas (min-width: 460px) {
+  .st-bot-grid:not([data-layer="0"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container bot-canvas (min-width: 720px) {
+  .st-bot-grid:not([data-layer="0"]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container bot-canvas (min-width: 1000px) {
+  .st-bot-grid:not([data-layer="0"]) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 .st-bot-node {
-  position: relative; z-index: 3; min-width: 142px; max-width: 220px; flex: 1 1 142px;
+  position: relative; z-index: 3; width: 100%; min-width: 0; max-width: none; box-sizing: border-box; overflow: hidden;
   text-align: left; border: 1px solid var(--st-border); border-left: 3px solid var(--st-muted);
   border-radius: 7px; background: var(--st-surface-2); color: var(--st-fg);
-  padding: 5px 7px; font: inherit; cursor: pointer;
+  padding: 7px 9px; font: inherit; cursor: pointer;
   transition: opacity 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
-  box-shadow: var(--st-shadow); display: flex; flex-direction: column; gap: 3px; min-width: 0;
+  box-shadow: var(--st-shadow); display: flex; flex-direction: column; gap: 6px;
 }
 .st-bot-node:hover { border-color: color-mix(in srgb, var(--st-accent) 45%, transparent); }
+.st-bot-node > .st-bot-row {
+  display: flex; align-items: flex-start; gap: 6px; width: 100%; min-width: 0;
+}
+.st-bot-node > .st-bot-row > .st-role-wrap,
+.st-bot-node > .st-bot-row > .st-tier-wrap,
+.st-bot-node > .st-bot-row > .st-ic-svg { flex: none; margin-top: 1px; }
+.st-bot-node > .st-bot-row > .st-bot-role {
+  flex: 1 1 auto; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip;
+  overflow-wrap: break-word; word-break: break-word; line-height: 1.35; font-size: 12px; font-weight: 600;
+}
 .st-bot-node[data-s="director"] {
   background: color-mix(in srgb, var(--st-accent) 12%, var(--st-card));
   border-color: color-mix(in srgb, var(--st-accent) 52%, transparent);
   border-left-color: var(--st-accent);
-  max-width: 300px; cursor: default;
+  width: 100%; max-width: 360px; cursor: default;
 }
+.st-bot-node[data-s="director"] > .st-bot-row { align-items: center; }
+.st-bot-node[data-s="director"] > .st-bot-row > .st-chip { flex: none; white-space: nowrap; }
+.st-bot-node-tags {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0;
+}
+.st-bot-node-tags > .st-chip { flex: none; white-space: nowrap; max-width: 100%; }
+.st-bot-node-meta {
+  margin-top: auto; padding-top: 5px; border-top: 1px dashed color-mix(in srgb, var(--st-border) 75%, transparent);
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; width: 100%;
+}
+.st-bot-node-meta-left {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; flex: 1 1 auto;
+}
+.st-bot-node-meta-left > .st-chip { flex: none; white-space: nowrap; max-width: 100%; }
+.st-bot-dur {
+  flex: none; white-space: nowrap; margin-left: auto;
+  font-size: 11px; color: var(--st-muted); font-variant-numeric: tabular-nums;
+}
+.st-bot-row > .st-chip { flex: none; white-space: nowrap; }
 .st-bot-node[data-s="running"] {
   border-color: color-mix(in srgb, var(--st-accent) 50%, transparent);
   border-left-color: var(--st-accent);
@@ -578,7 +624,9 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
 .st-bot-fold-btn {
   border: 1px dashed var(--st-ok); border-radius: 7px; background: transparent;
   color: var(--st-ok); font: inherit; font-size: 11px; font-weight: 600;
-  padding: 6px 10px; cursor: pointer; align-self: center;
+  width: 100%; height: 100%; min-height: 82px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  padding: 8px 10px; cursor: pointer;
 }
 .st-bot-fold-btn:hover { background: color-mix(in srgb, var(--st-ok) 10%, transparent); }
 .st-bot-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
@@ -615,11 +663,8 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
 }
 @media (max-width: 460px) {
   .st-bot-canvas-wrap[data-capped="true"] { max-height: 300px; }
-  .st-bot-canvas { gap: 9px; padding: 6px; }
-  .st-bot-band { padding: 5px 5px 6px; }
-  .st-bot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
-  .st-bot-grid[data-single="true"] { grid-template-columns: minmax(0, 1fr); }
-  .st-bot-node { min-width: 0; max-width: none; padding: 5px 6px; }
+  .st-bot-canvas { gap: 13px; padding: 7px; }
+  .st-bot-band { padding: 6px; }
   .st-bot-search { display: none; }
 }
 /* Task Board Horizontal Swimlanes & Smart-Focus List (v2.1.0) */
@@ -919,7 +964,7 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
     'data-kind': 1, 'data-zero': 1, 'data-cat': 1, 'data-warn-icon': 1, 'data-fallback': 1,
     'data-theme': 1, 'data-theme-source': 1, 'data-sync-state': 1, 'data-attribution': 1,
     'data-task-id': 1, 'data-board-layout': 1, 'data-locked': 1, 'data-verdict': 1, 'data-diff': 1,
-    'data-bot-layout': 1, 'data-capped': 1, 'data-node-id': 1, 'data-external': 1, 'data-selected': 1, 'data-dim': 1, 'data-single': 1
+    'data-bot-layout': 1, 'data-capped': 1, 'data-node-id': 1, 'data-external': 1, 'data-selected': 1, 'data-dim': 1, 'data-single': 1, 'data-layer': 1, 'data-edge-mode': 1
   };
   var BOARD_LAYOUT_KEY = 'orchestra-kit.boardLayout';
   var boardLayout = (function () {
@@ -2228,6 +2273,45 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
     return set;
   }
 
+  function botEdgeColor(st) {
+    return st === 'running' ? 'var(--st-accent)'
+      : st === 'waiting' ? 'var(--st-warn)'
+      : st === 'failed' ? 'var(--st-err)'
+      : st === 'done' ? 'var(--st-ok)'
+      : 'var(--st-muted)';
+  }
+
+  function botEdgePriority(st) {
+    if (st === 'waiting') return 5;
+    if (st === 'failed') return 4;
+    if (st === 'running') return 3;
+    if (st === 'done') return 2;
+    return 1;
+  }
+
+  function appendBotEdgePath(svg, d, color, dash, sw, op, flow, mode) {
+    var pathEl = document.createElementNS(SVG_NS, 'path');
+    pathEl.setAttribute('d', d);
+    pathEl.setAttribute('fill', 'none');
+    pathEl.setAttribute('stroke', color);
+    pathEl.setAttribute('stroke-width', String(sw));
+    pathEl.setAttribute('stroke-dasharray', dash);
+    pathEl.setAttribute('opacity', String(op));
+    if (mode) pathEl.setAttribute('data-edge-mode', mode);
+    if (flow) pathEl.setAttribute('class', 'st-edge-flow');
+    svg.appendChild(pathEl);
+    return pathEl;
+  }
+
+  function dedupeAxisPositions(xs) {
+    var sorted = xs.slice().sort(function (a, b) { return a - b; });
+    var out = [];
+    sorted.forEach(function (x) {
+      if (!out.length || Math.abs(x - out[out.length - 1]) > 8) out.push(x);
+    });
+    return out;
+  }
+
   function drawBotGraphEdges(canvasEl, bots, chainSet) {
     if (!canvasEl || typeof canvasEl.querySelector !== 'function' || typeof canvasEl.getBoundingClientRect !== 'function') return;
     var svg = canvasEl.querySelector('svg.st-bot-edges');
@@ -2238,12 +2322,23 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
     svg.setAttribute('viewBox', '0 0 ' + cRect.width.toFixed(1) + ' ' + cRect.height.toFixed(1));
 
     var nodeEls = {};
-    canvasEl.querySelectorAll('[data-node-id]').forEach(function (elm) {
-      nodeEls[elm.getAttribute('data-node-id')] = elm;
-    });
+    if (typeof canvasEl.querySelectorAll === 'function') {
+      canvasEl.querySelectorAll('[data-node-id]').forEach(function (elm) {
+        nodeEls[elm.getAttribute('data-node-id')] = elm;
+      });
+    }
+    var bandRects = {};
+    if (typeof canvasEl.querySelectorAll === 'function') {
+      canvasEl.querySelectorAll('.st-bot-band[data-layer]').forEach(function (band) {
+        if (typeof band.getBoundingClientRect !== 'function') return;
+        var br = band.getBoundingClientRect();
+        if (br && br.width && br.height) bandRects[band.getAttribute('data-layer')] = br;
+      });
+    }
     var layerById = { '__director__': 0 };
     bots.forEach(function (b) { layerById[b.id] = b.graphLayer || 2; });
 
+    var grouped = {};
     bots.forEach(function (child) {
       var ce = nodeEls[child.id];
       if (!ce || typeof ce.getBoundingClientRect !== 'function') return;
@@ -2251,13 +2346,102 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
       ps.forEach(function (pid) {
         var pe = nodeEls[pid];
         if (!pe || typeof pe.getBoundingClientRect !== 'function') return;
-        var r1 = pe.getBoundingClientRect();
-        var r2 = ce.getBoundingClientRect();
+        var pLayer = Object.prototype.hasOwnProperty.call(layerById, pid) ? layerById[pid] : 0;
+        var cLayer = Object.prototype.hasOwnProperty.call(layerById, child.id) ? layerById[child.id] : 2;
+        var key = pLayer + '->' + cLayer;
+        if (!grouped[key]) grouped[key] = { pLayer: pLayer, cLayer: cLayer, edges: [] };
+        grouped[key].edges.push({
+          pid: pid,
+          child: child,
+          pe: pe,
+          ce: ce,
+          pLayer: pLayer,
+          cLayer: cLayer,
+          st: botNodeVisualStatus(child)
+        });
+      });
+    });
+
+    Object.keys(grouped).forEach(function (pairKey) {
+      var grp = grouped[pairKey];
+      var pairEdges = grp.edges;
+      var gap = grp.cLayer - grp.pLayer;
+
+      if (!chainSet && gap === 1 && pairEdges.length > 6) {
+        var pXsRaw = [];
+        var cXsRaw = [];
+        var maxParentBottom = -Infinity;
+        var minChildTop = Infinity;
+        var busSt = 'todo';
+        pairEdges.forEach(function (ed) {
+          var r1 = ed.pe.getBoundingClientRect();
+          var r2 = ed.ce.getBoundingClientRect();
+          pXsRaw.push(r1.left + r1.width / 2 - cRect.left);
+          cXsRaw.push(r2.left + r2.width / 2 - cRect.left);
+          maxParentBottom = Math.max(maxParentBottom, r1.bottom - cRect.top);
+          minChildTop = Math.min(minChildTop, r2.top - cRect.top);
+          if (botEdgePriority(ed.st) > botEdgePriority(busSt)) busSt = ed.st;
+        });
+        var pBand = bandRects[String(grp.pLayer)];
+        var cBand = bandRects[String(grp.cLayer)];
+        var yTop = pBand ? (pBand.bottom - cRect.top) : maxParentBottom;
+        var yBot = cBand ? (cBand.top - cRect.top) : minChildTop;
+        var railY = (yTop + yBot) / 2;
+        var pXs = dedupeAxisPositions(pXsRaw);
+        var cXs = dedupeAxisPositions(cXsRaw);
+        var allXs = pXs.concat(cXs);
+        var minX = Math.min.apply(null, allXs);
+        var maxX = Math.max.apply(null, allXs);
+        var bColor = botEdgeColor(busSt);
+        var bDash = busSt === 'todo' ? '2 4' : '6 4';
+        var bFlow = (busSt === 'running' || busSt === 'waiting');
+
+        appendBotEdgePath(
+          svg,
+          'M ' + minX.toFixed(1) + ' ' + railY.toFixed(1) + ' L ' + maxX.toFixed(1) + ' ' + railY.toFixed(1),
+          bColor, bDash, 1.5, 0.78, bFlow, 'bus'
+        );
+        pXs.forEach(function (px) {
+          appendBotEdgePath(
+            svg,
+            'M ' + px.toFixed(1) + ' ' + yTop.toFixed(1) + ' L ' + px.toFixed(1) + ' ' + railY.toFixed(1),
+            bColor, bDash, 1.35, 0.72, bFlow, 'bus'
+          );
+          var dot = document.createElementNS(SVG_NS, 'circle');
+          dot.setAttribute('cx', px.toFixed(1));
+          dot.setAttribute('cy', railY.toFixed(1));
+          dot.setAttribute('r', '2');
+          dot.setAttribute('fill', bColor);
+          dot.setAttribute('opacity', '0.85');
+          svg.appendChild(dot);
+        });
+        cXs.forEach(function (cx) {
+          appendBotEdgePath(
+            svg,
+            'M ' + cx.toFixed(1) + ' ' + railY.toFixed(1) + ' L ' + cx.toFixed(1) + ' ' + yBot.toFixed(1),
+            bColor, bDash, 1.35, 0.72, bFlow, 'bus'
+          );
+          var dotC = document.createElementNS(SVG_NS, 'circle');
+          dotC.setAttribute('cx', cx.toFixed(1));
+          dotC.setAttribute('cy', railY.toFixed(1));
+          dotC.setAttribute('r', '2');
+          dotC.setAttribute('fill', bColor);
+          dotC.setAttribute('opacity', '0.85');
+          svg.appendChild(dotC);
+        });
+        return;
+      }
+
+      pairEdges.forEach(function (ed) {
+        var st = ed.st;
+        var inChain = !chainSet || (chainSet[ed.pid] && chainSet[ed.child.id]);
+        if (chainSet && pairEdges.length > 12 && !inChain && st !== 'failed' && st !== 'waiting') return;
+        var r1 = ed.pe.getBoundingClientRect();
+        var r2 = ed.ce.getBoundingClientRect();
         var x1 = r1.left + r1.width / 2 - cRect.left;
         var y1 = r1.bottom - cRect.top;
         var x2 = r2.left + r2.width / 2 - cRect.left;
         var y2 = r2.top - cRect.top;
-        var gap = (layerById[child.id] || 2) - (layerById[pid] || 0);
         var d;
         if (gap > 1) {
           var side = x2 >= x1 ? 1 : -1;
@@ -2273,26 +2457,12 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
             + ', ' + x2.toFixed(1) + ' ' + (y2 - dy).toFixed(1)
             + ', ' + x2.toFixed(1) + ' ' + y2.toFixed(1);
         }
-        var st = botNodeVisualStatus(child);
-        var inChain = !chainSet || (chainSet[pid] && chainSet[child.id]);
-        var color = st === 'running' ? 'var(--st-accent)'
-          : st === 'waiting' ? 'var(--st-warn)'
-          : st === 'failed' ? 'var(--st-err)'
-          : st === 'done' ? 'var(--st-ok)'
-          : 'var(--st-muted)';
+        var color = (!inChain && st !== 'failed' && st !== 'waiting') ? 'var(--st-border)' : botEdgeColor(st);
         var dash = st === 'todo' ? '2 4' : '6 4';
         var sw = (inChain && chainSet) ? 2.2 : (st === 'running' || st === 'waiting' || st === 'failed' ? 1.8 : 1.35);
-        var op = (!inChain && st !== 'failed' && st !== 'waiting') ? 0.22 : (st === 'todo' ? 0.55 : 0.88);
-        if (!inChain && st !== 'failed' && st !== 'waiting') color = 'var(--st-border)';
-        var pathEl = document.createElementNS(SVG_NS, 'path');
-        pathEl.setAttribute('d', d);
-        pathEl.setAttribute('fill', 'none');
-        pathEl.setAttribute('stroke', color);
-        pathEl.setAttribute('stroke-width', String(sw));
-        pathEl.setAttribute('stroke-dasharray', dash);
-        pathEl.setAttribute('opacity', String(op));
-        if (inChain && (st === 'running' || st === 'waiting')) pathEl.setAttribute('class', 'st-edge-flow');
-        svg.appendChild(pathEl);
+        var op = (!inChain && st !== 'failed' && st !== 'waiting') ? 0.18 : (inChain && chainSet ? 0.92 : (st === 'todo' ? 0.55 : 0.88));
+        var flow = inChain && (st === 'running' || st === 'waiting');
+        appendBotEdgePath(svg, d, color, dash, sw, op, flow, 'direct');
       });
     });
   }
@@ -2352,9 +2522,32 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
       el('span', { 'class': 'st-bot-role st-grow', title: b.role, text: b.role }),
       tierNode,
       contextRingNode(b.contextPercent),
-      b.shortModel ? el('span', { 'class': 'st-chip', text: b.shortModel }) : null,
-      el('span', { 'class': 'st-muted', text: dur(b.durationMs) }),
+      b.shortModel ? el('span', { 'class': 'st-chip', title: b.model || b.shortModel, text: b.shortModel }) : null,
+      el('span', { 'class': 'st-bot-dur', text: dur(b.durationMs) }),
       statusIconNode(b.status, b.status));
+  }
+
+  function botGraphHeaderRow(b) {
+    var roleTip = [b.role, b.type, b.external ? t('external') : ''].filter(Boolean).join(' \u00b7 ');
+    var roleNode = el('span', { 'class': 'st-role-wrap', title: roleTip },
+      icon(roleIcon(b), { size: 16 }),
+      isExternal(b) ? el('span', { 'class': 'st-ext-badge', title: t('external') }, icon('role-external', { size: 10 })) : null);
+    var tierNode = b.tier ? el('span', { 'class': 'st-tier-wrap', title: b.tier }, icon(tierIcon(b.tier))) : null;
+    return el('div', { 'class': 'st-bot-row' },
+      roleNode,
+      el('span', { 'class': 'st-bot-role st-grow', title: b.role, text: b.role }),
+      tierNode,
+      statusIconNode(b.status, b.status));
+  }
+
+  function botGraphMetaRow(b) {
+    var leftKids = [
+      contextRingNode(b.contextPercent),
+      b.shortModel ? el('span', { 'class': 'st-chip', title: b.model || b.shortModel, text: b.shortModel }) : null
+    ].filter(Boolean);
+    return el('div', { 'class': 'st-bot-node-meta' },
+      el('div', { 'class': 'st-bot-node-meta-left' }, leftKids),
+      el('span', { 'class': 'st-bot-dur', text: dur(b.durationMs) }));
   }
 
   function botDetailDrawer(b) {
@@ -2404,7 +2597,8 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
           standbySub);
         nodes.push(el('div', { 'class': 'st-bot-canvas-wrap', 'data-capped': 'false' },
           el('div', { 'class': 'st-bot-canvas' },
-            el('div', { 'class': 'st-bot-grid', 'data-single': 'true' }, dirCard))));
+            el('div', { 'class': 'st-bot-band', 'data-layer': '0' },
+              el('div', { 'class': 'st-bot-grid', 'data-layer': '0', 'data-single': 'true' }, dirCard)))));
       } else {
         nodes.push(el('div', { 'class': 'st-muted', text: t('noBots') }));
       }
@@ -2467,9 +2661,9 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
             icon('role-director', { size: 15 }),
             el('span', { 'class': 'st-bot-role st-grow', text: t('botDirector') + ' (' + hostLabel + ')' }),
             el('span', { 'class': 'st-chip', 'data-tone': bs.running > 0 ? 'accent' : null, text: bs.running > 0 ? (bs.running + ' ' + t('active')) : t('idle') })));
-        canvasEl.appendChild(el('div', { 'class': 'st-bot-band' },
+        canvasEl.appendChild(el('div', { 'class': 'st-bot-band', 'data-layer': '0' },
           el('div', { 'class': 'st-bot-band-head' }, el('span', { text: t('botLayer0') })),
-          el('div', { 'class': 'st-bot-grid', 'data-single': 'true' }, dirNode)));
+          el('div', { 'class': 'st-bot-grid', 'data-layer': '0', 'data-single': 'true' }, dirNode)));
 
         var layerNames = { 1: t('botLayer1'), 2: t('botLayer2'), 3: t('botLayer3') };
         [1, 2, 3].forEach(function (layer) {
@@ -2506,8 +2700,9 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
               onmouseleave: function () { if (botHoverId === b.id) { botHoverId = ''; applyBotChainHighlight(); } },
               onclick: function () { botSelectedId = (botSelectedId === b.id) ? '' : b.id; if (lastSnap) render(lastSnap); }
             },
-              botRoleRow(b),
-              el('div', { 'class': 'st-tag-row' }, tags));
+              botGraphHeaderRow(b),
+              el('div', { 'class': 'st-bot-node-tags' }, tags),
+              botGraphMetaRow(b));
             return btn;
           });
           if (hiddenCount > 0) {
@@ -2517,11 +2712,11 @@ button.st-sync-file-row:hover { background: color-mix(in srgb, var(--st-fg) 6%, 
               onclick: function () { botDoneExpanded[layer] = true; if (lastSnap) render(lastSnap); }
             }));
           }
-          canvasEl.appendChild(el('div', { 'class': 'st-bot-band' },
+          canvasEl.appendChild(el('div', { 'class': 'st-bot-band', 'data-layer': String(layer) },
             el('div', { 'class': 'st-bot-band-head' },
               el('span', { text: layerNames[layer] }),
               el('span', { text: String(ln.length) })),
-            el('div', { 'class': 'st-bot-grid', 'data-single': cardNodes.length === 1 ? 'true' : null }, cardNodes)));
+            el('div', { 'class': 'st-bot-grid', 'data-layer': String(layer), 'data-single': cardNodes.length === 1 ? 'true' : null }, cardNodes)));
         });
 
         botCanvasRef = canvasEl;
