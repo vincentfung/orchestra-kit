@@ -78,21 +78,26 @@ function installDirWithBackup(out, target, { env = process.env, backupLabel = 'p
     copyTree(target, backup);
   }
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  const stage = `${target}.staging-${process.pid}`;
+  const stageRoot = path.join(home, 'staging');
+  fs.mkdirSync(stageRoot, { recursive: true });
+  const stage = path.join(stageRoot, `${backupLabel}-${process.pid}-${Date.now()}`);
   fs.rmSync(stage, { recursive: true, force: true });
   copyTree(out, stage);
   try {
-    fs.rmSync(target, { recursive: true, force: true });
-  } catch (e) {
-    if (!e || !['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY'].includes(e.code)) throw e;
-  }
-  try {
-    fs.renameSync(stage, target);
-  } catch (e) {
-    if (e && ['EBUSY', 'EPERM', 'EACCES', 'EXDEV', 'ENOTEMPTY', 'EEXIST'].includes(e.code)) {
-      copyTree(stage, target);
-      fs.rmSync(stage, { recursive: true, force: true });
-    } else throw e;
+    try {
+      fs.rmSync(target, { recursive: true, force: true });
+    } catch (e) {
+      if (!e || !['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY'].includes(e.code)) throw e;
+    }
+    try {
+      fs.renameSync(stage, target);
+    } catch (e) {
+      if (e && ['EBUSY', 'EPERM', 'EACCES', 'EXDEV', 'ENOTEMPTY', 'EEXIST'].includes(e.code)) {
+        copyTree(stage, target);
+      } else throw e;
+    }
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
   }
   return { target, backup };
 }

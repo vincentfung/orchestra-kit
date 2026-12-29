@@ -86,22 +86,28 @@ export function installBundle(out, { installDir = null, force = false, env = pro
     backup = path.join(home, 'backups', `${manifest.name}-${current?.version || 'unknown'}-${Date.now()}`);
     copyTree(target, backup);
   }
+  const home = env.ORCHESTRA_KIT_HOME || path.join(os.homedir(), '.orchestra-kit');
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  const stage = `${target}.staging-${process.pid}`;
+  const stageRoot = path.join(home, 'staging');
+  fs.mkdirSync(stageRoot, { recursive: true });
+  const stage = path.join(stageRoot, `${manifest.name}-${process.pid}-${Date.now()}`);
   fs.rmSync(stage, { recursive: true, force: true });
   copyTree(out, stage);
   try {
-    fs.rmSync(target, { recursive: true, force: true });
-  } catch (e) {
-    if (!e || !['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY'].includes(e.code)) throw e;
-  }
-  try {
-    fs.renameSync(stage, target);
-  } catch (e) {
-    if (e && ['EBUSY', 'EPERM', 'EACCES', 'EXDEV', 'ENOTEMPTY', 'EEXIST'].includes(e.code)) {
-      copyTree(stage, target);
-      fs.rmSync(stage, { recursive: true, force: true });
-    } else throw e;
+    try {
+      fs.rmSync(target, { recursive: true, force: true });
+    } catch (e) {
+      if (!e || !['EBUSY', 'EPERM', 'EACCES', 'ENOTEMPTY'].includes(e.code)) throw e;
+    }
+    try {
+      fs.renameSync(stage, target);
+    } catch (e) {
+      if (e && ['EBUSY', 'EPERM', 'EACCES', 'EXDEV', 'ENOTEMPTY', 'EEXIST'].includes(e.code)) {
+        copyTree(stage, target);
+      } else throw e;
+    }
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
   }
   return { target, backup };
 }
