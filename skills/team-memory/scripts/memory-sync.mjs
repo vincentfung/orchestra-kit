@@ -20,6 +20,7 @@ import {
   resolveStateDir,
   resolveStoreDir,
 } from './team-memory.mjs';
+import { validateGitHubSyncTarget } from '../../../lib/dispatch-hub/github-device-auth.mjs';
 
 export const DEFAULT_SYNC_REPO = 'UniversalMemory-OrchestraKitCreated';
 export const SYNC_CONFIG_FILE = 'memory-sync.json';
@@ -55,6 +56,12 @@ const DEFAULT_SYNC_CONFIG = {
   lastStatus: 'unconfigured',
   lastError: '',
   pendingCommits: 0,
+  verifiedLogin: '',
+  verifiedOwner: '',
+  verifiedRepoId: null,
+  verifiedSlug: '',
+  verifiedAt: null,
+  authMethod: '',
 };
 
 function sanitizeDeviceId(raw) {
@@ -130,6 +137,12 @@ export function loadSyncConfig(env = process.env) {
         intervalMin: Number.isFinite(Number(raw.intervalMin)) ? Math.max(1, Number(raw.intervalMin)) : 15,
         pendingCommits: Number.isFinite(Number(raw.pendingCommits)) ? Math.max(0, Number(raw.pendingCommits)) : 0,
         lastError: String(raw.lastError || ''),
+        verifiedLogin: String(raw.verifiedLogin || ''),
+        verifiedOwner: String(raw.verifiedOwner || ''),
+        verifiedRepoId: raw.verifiedRepoId != null && Number.isFinite(Number(raw.verifiedRepoId)) ? Number(raw.verifiedRepoId) : null,
+        verifiedSlug: String(raw.verifiedSlug || ''),
+        verifiedAt: raw.verifiedAt ? String(raw.verifiedAt) : null,
+        authMethod: String(raw.authMethod || ''),
       },
     };
   } catch {
@@ -351,16 +364,33 @@ function resolveNetTimeoutMs(env, fallback) {
 
 function parseGitHubRepoSlug(remoteUrl) {
   const s = String(remoteUrl || '').trim();
-  const https = /^https?:\/\/(?:[^@]+@)?github\.com\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(s);
-  if (https) return `${https[1]}/${https[2]}`;
+  if (!s || /[\\?#\s]/.test(s)) return '';
+  if (/^https:\/\//i.test(s)) {
+    try {
+      const u = new URL(s);
+      if (u.protocol !== 'https:' || u.hostname.toLowerCase() !== 'github.com' || u.port !== '' || u.search || u.hash) {
+        return '';
+      }
+      const m = /^\/([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(u.pathname);
+      if (m && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(m[1]) && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(m[2])) {
+        return `${m[1]}/${m[2]}`;
+      }
+    } catch {
+      return '';
+    }
+    return '';
+  }
   const ssh = /^git@github\.com:([^/\s]+)\/([^/\s]+?)(?:\.git)?$/i.exec(s);
-  if (ssh) return `${ssh[1]}/${ssh[2]}`;
+  if (ssh && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(ssh[1]) && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(ssh[2])) {
+    return `${ssh[1]}/${ssh[2]}`;
+  }
   return '';
 }
 
 function isLocalRemote(remoteUrl) {
   const s = String(remoteUrl || '').trim();
   if (!s) return false;
+  if (/^\/\//.test(s) || /^\\\\/.test(s)) return false;
   if (/^file:\/\//i.test(s)) return true;
   if (/^[a-zA-Z]:[\\/]/.test(s)) return true;
   if (s.startsWith('/') || s.startsWith('./') || s.startsWith('../')) return true;
@@ -381,18 +411,27 @@ export function checkGhAvailable(env = process.env) {
 export function verifyPrivateRemote(remoteUrl, {
   env = process.env,
   allowPublic = false,
+  allowLocalRemote = true,
   checkRunner = null,
   gitProbe = null,
 } = {}) {
-  const clean = normalizeRemoteUrl(remoteUrl);
-  if (!clean) return { ok: false, reason: 'missing-remote' };
-  if (isLocalRemote(clean)) {
-    return { ok: true, isPrivate: true, kind: 'local', remoteUrl: clean };
+  const raw = String(remoteUrl || '').trim();
+  if (!raw) return { ok: false, reason: 'missing-remote' };
+  const targetCheck = validateGitHubSyncTarget({ remoteUrl: raw, allowLocalRemote });
+  if (!targetCheck.ok) {
+    return {
+      ok: false,
+      isPrivate: null,
+      reason: targetCheck.reason,
+      error: targetCheck.error,
+      remoteUrl: stripUrlCredentials(raw),
+    };
   }
-  const slug = parseGitHubRepoSlug(clean);
-  if (!slug) {
-    return { ok: true, isPrivate: null, kind: 'git', remoteUrl: clean };
+  if (targetCheck.mode === 'local') {
+    return { ok: true, isPrivate: true, kind: 'local', remoteUrl: targetCheck.remoteUrl };
   }
+  const clean = targetCheck.remoteUrl;
+  const slug = targetCheck.slug;
   if (allowPublic) {
     return { ok: true, isPrivate: null, kind: 'github', slug, remoteUrl: clean };
   }
@@ -421,7 +460,7 @@ export function verifyPrivateRemote(remoteUrl, {
     };
   }
   const ghBin = resolveBinary('gh', env);
-  const ghRes = spawnSync(ghBin, ['repo', 'view', slug, '--json', 'isPrivate'], {
+  const ghRes = spawnSync(ghBin, ['repo', 'view', slug, '--json', 'isPrivate,owner,viewerPermission'], {
     env,
     encoding: 'utf8',
     timeout: 25_000,
@@ -433,8 +472,19 @@ export function verifyPrivateRemote(remoteUrl, {
       if (parsed.isPrivate === false) {
         return { ok: false, isPrivate: false, slug, reason: 'public-repo-rejected', remoteUrl: clean };
       }
+      const vp = String(parsed.viewerPermission || '').toUpperCase();
+      if (!['ADMIN', 'MAINTAIN', 'WRITE'].includes(vp)) {
+        return {
+          ok: false,
+          isPrivate: parsed.isPrivate === true,
+          slug,
+          reason: 'push-permission-required',
+          error: `Write (push) permission is required on ${slug} (current: ${vp || 'UNKNOWN'})`,
+          remoteUrl: clean,
+        };
+      }
       if (parsed.isPrivate === true) {
-        return { ok: true, isPrivate: true, kind: 'github', slug, remoteUrl: clean };
+        return { ok: true, isPrivate: true, kind: 'github', slug, owner: parsed.owner?.login || '', remoteUrl: clean };
       }
     } catch {
       // fall through to git probe
@@ -594,6 +644,7 @@ export function categorizeMemoryPath(relPath) {
   const slash = norm.indexOf('/');
   const head = slash === -1 ? norm : norm.slice(0, slash);
   if (TYPES.includes(head)) return { category: 'curated', type: head };
+  if (head === 'episodes') return { category: 'episodes', type: 'episodes' };
   if (head === 'inbox') return { category: 'inbox', type: 'inbox' };
   if (norm === 'MEMORY.md') return { category: 'index', type: 'index' };
   if (head === 'archive') return { category: 'archive', type: 'archive' };
@@ -624,7 +675,7 @@ export function parseNameStatus(stdout, { limit = 60 } = {}) {
 
 export function summarizeFileChanges(files = []) {
   const list = Array.isArray(files) ? files : [];
-  const byCategory = { curated: 0, inbox: 0, index: 0, archive: 0, other: 0 };
+  const byCategory = { curated: 0, episodes: 0, inbox: 0, index: 0, archive: 0, other: 0 };
   let added = 0;
   let modified = 0;
   let deleted = 0;
@@ -919,6 +970,12 @@ export function getSyncStatus({ storeDir = null, env = process.env } = {}) {
     lastError: config.lastError || '',
     pendingCommits,
     conflicts,
+    verifiedLogin: config.verifiedLogin || '',
+    verifiedOwner: config.verifiedOwner || '',
+    verifiedRepoId: config.verifiedRepoId ?? null,
+    verifiedSlug: config.verifiedSlug || '',
+    verifiedAt: config.verifiedAt || null,
+    authMethod: config.authMethod || '',
     lastReport: loadLastSyncReport(env),
   };
 }
@@ -1446,6 +1503,8 @@ export function setupSync({
   syncRole = 'primary',
   branch = 'main',
   allowPublic = false,
+  allowLocalRemote = true,
+  verification = null,
   privacyChecker = null,
   ghCheck = null,
 } = {}) {
@@ -1466,13 +1525,29 @@ export function setupSync({
       lastStatus: 'local-only',
       lastError: '',
       pendingCommits: 0,
+      verifiedLogin: '',
+      verifiedOwner: '',
+      verifiedRepoId: null,
+      verifiedSlug: '',
+      verifiedAt: null,
+      authMethod: '',
     }, env);
     return { ok: true, mode: 'local-only', status: getSyncStatus({ storeDir: sDir, env }) };
   }
 
-  let resolvedRemote = normalizeRemoteUrl(remoteUrl);
+  let resolvedRemote = String(remoteUrl || '').trim();
   const ghBin = resolveBinary('gh', env);
   if (!resolvedRemote && createPrivate) {
+    const repoCheck = validateGitHubSyncTarget({ createPrivate: true, repoName: repoName || DEFAULT_SYNC_REPO });
+    if (!repoCheck.ok) {
+      return {
+        ok: false,
+        mode: existing.mode || 'local-only',
+        reason: repoCheck.reason,
+        error: repoCheck.error,
+        status: getSyncStatus({ storeDir: sDir, env }),
+      };
+    }
     const isGhReady = typeof ghCheck === 'function' ? Boolean(ghCheck(env)) : checkGhAvailable(env);
     if (!isGhReady) {
       return {
@@ -1483,7 +1558,7 @@ export function setupSync({
         status: getSyncStatus({ storeDir: sDir, env }),
       };
     }
-    const createRes = spawnSync(ghBin, ['repo', 'create', repoName || DEFAULT_SYNC_REPO, '--private'], {
+    const createRes = spawnSync(ghBin, ['repo', 'create', repoCheck.repoName, '--private'], {
       env,
       encoding: 'utf8',
       timeout: 30_000,
@@ -1497,7 +1572,7 @@ export function setupSync({
         status: getSyncStatus({ storeDir: sDir, env }),
       };
     }
-    const viewRes = spawnSync(ghBin, ['repo', 'view', repoName || DEFAULT_SYNC_REPO, '--json', 'url,isPrivate'], {
+    const viewRes = spawnSync(ghBin, ['repo', 'view', repoCheck.repoName, '--json', 'url,isPrivate'], {
       env,
       encoding: 'utf8',
       timeout: 25_000,
@@ -1531,19 +1606,50 @@ export function setupSync({
     };
   }
 
-  const privacy = verifyPrivateRemote(resolvedRemote, {
-    env,
-    allowPublic,
-    checkRunner: privacyChecker,
-  });
-  if (!privacy.ok) {
-    return {
-      ok: false,
-      mode: existing.mode || 'local-only',
-      error: privacy.error || `remote rejected: ${privacy.reason}`,
-      reason: privacy.reason,
-      status: getSyncStatus({ storeDir: sDir, env }),
+  let verifiedMeta = {
+    verifiedLogin: '',
+    verifiedOwner: '',
+    verifiedRepoId: null,
+    verifiedSlug: '',
+    verifiedAt: null,
+    authMethod: '',
+  };
+  if (verification && typeof verification === 'object') {
+    const vRemote = normalizeRemoteUrl(verification.remoteUrl || '');
+    if (vRemote !== resolvedRemote || verification.isPrivate !== true) {
+      return {
+        ok: false,
+        mode: existing.mode || 'local-only',
+        reason: 'verification-mismatch',
+        error: 'GitHub authorization verification does not match the requested private repository.',
+        status: getSyncStatus({ storeDir: sDir, env }),
+      };
+    }
+    verifiedMeta = {
+      verifiedLogin: String(verification.authedLogin || ''),
+      verifiedOwner: String(verification.owner || ''),
+      verifiedRepoId: verification.repoId != null && Number.isFinite(Number(verification.repoId)) ? Number(verification.repoId) : null,
+      verifiedSlug: String(verification.slug || parseGitHubRepoSlug(resolvedRemote) || ''),
+      verifiedAt: String(verification.verifiedAt || new Date().toISOString()),
+      authMethod: String(verification.authMethod || 'github-device-flow'),
     };
+  } else {
+    const privacy = verifyPrivateRemote(resolvedRemote, {
+      env,
+      allowPublic,
+      allowLocalRemote,
+      checkRunner: privacyChecker,
+    });
+    if (!privacy.ok) {
+      return {
+        ok: false,
+        mode: existing.mode || 'local-only',
+        error: privacy.error || `remote rejected: ${privacy.reason}`,
+        reason: privacy.reason,
+        status: getSyncStatus({ storeDir: sDir, env }),
+      };
+    }
+    resolvedRemote = privacy.remoteUrl || normalizeRemoteUrl(resolvedRemote);
   }
 
   const urlSlug = parseGitHubRepoSlug(resolvedRemote);
@@ -1562,6 +1668,7 @@ export function setupSync({
     syncRole: safeRole,
     lastStatus: 'idle',
     lastError: '',
+    ...verifiedMeta,
   }, env);
 
   return { ok: true, mode: 'github', status: getSyncStatus({ storeDir: sDir, env }) };
@@ -1579,16 +1686,26 @@ export function bootstrapCloudMemory({
   ghCheck = null,
 } = {}) {
   const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
-  const cleanRemote = normalizeRemoteUrl(remoteUrl);
-  if (!cleanRemote) {
+  const rawRemote = String(remoteUrl || '').trim();
+  if (!rawRemote) {
     return { ok: false, error: 'SHARED_MEMORY_REMOTE (or --remote) is required' };
   }
-  const privacy = verifyPrivateRemote(cleanRemote, { env, allowPublic, checkRunner: privacyChecker });
-  if (!privacy.ok && privacy.reason === 'public-repo-rejected') {
-    return { ok: false, error: 'refusing to bootstrap from a public repository', reason: privacy.reason };
+  const privacy = verifyPrivateRemote(rawRemote, { env, allowPublic, allowLocalRemote: true, checkRunner: privacyChecker });
+  if (!privacy.ok) {
+    return { ok: false, error: privacy.error || `refusing to bootstrap: ${privacy.reason}`, reason: privacy.reason };
   }
+  const cleanRemote = privacy.remoteUrl || normalizeRemoteUrl(rawRemote);
 
-  const deviceId = loadSyncConfig(env).config.deviceId || generateDeviceId(env);
+  const existingCfg = loadSyncConfig(env).config;
+  const keepVerified = existingCfg.remoteUrl === cleanRemote ? {
+    verifiedLogin: existingCfg.verifiedLogin || '',
+    verifiedOwner: existingCfg.verifiedOwner || '',
+    verifiedRepoId: existingCfg.verifiedRepoId ?? null,
+    verifiedSlug: existingCfg.verifiedSlug || '',
+    verifiedAt: existingCfg.verifiedAt || null,
+    authMethod: existingCfg.authMethod || '',
+  } : {};
+  const deviceId = existingCfg.deviceId || generateDeviceId(env);
   if (fs.existsSync(path.join(sDir, '.git'))) {
     saveSyncConfig({
       mode: 'github',
@@ -1599,6 +1716,7 @@ export function bootstrapCloudMemory({
       syncRole: syncRole === 'primary' ? 'primary' : 'replica',
       lastStatus: 'idle',
       lastError: '',
+      ...keepVerified,
     }, env);
     return syncPull({ storeDir: sDir, env });
   }
@@ -1615,6 +1733,7 @@ export function bootstrapCloudMemory({
       syncRole: syncRole === 'primary' ? 'primary' : 'replica',
       lastStatus: 'idle',
       lastError: '',
+      ...keepVerified,
     }, env);
     const pulled = syncPull({ storeDir: sDir, env });
     return {
@@ -1648,6 +1767,7 @@ export function bootstrapCloudMemory({
         lastStatus: 'idle',
         lastError: '',
         pendingCommits: 0,
+        ...keepVerified,
       }, env);
       return { ok: true, mode: 'github', emptyRemote: true, status: getSyncStatus({ storeDir: sDir, env }) };
     }
@@ -1666,6 +1786,7 @@ export function bootstrapCloudMemory({
     lastStatus: 'synced',
     lastError: '',
     pendingCommits: 0,
+    ...keepVerified,
   }, env);
   return { ok: true, mode: 'github', cloned: true, status: getSyncStatus({ storeDir: sDir, env }) };
 }

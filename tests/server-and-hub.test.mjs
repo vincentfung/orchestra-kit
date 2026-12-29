@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,6 +10,7 @@ import { createHub } from '../lib/dispatch-hub/hub.mjs';
 import { isLoopbackHost, startServer } from '../lib/dispatch-hub/server.mjs';
 import { transcriptPath } from '../lib/dispatch-hub/antigravity.mjs';
 import { emitEvent } from '../lib/dispatch-hub/store.mjs';
+import { setupSync } from '../skills/team-memory/scripts/memory-sync.mjs';
 import { sampleSteps } from './antigravity.test.mjs';
 import { makeTempDir, removeDir } from './helpers/tmp.mjs';
 
@@ -412,23 +415,42 @@ describe('dispatch hub HTTP and SSE server', () => {
       const missRes = await fetch(`${panel.origin}/api/memory/item?id=${encodeURIComponent('user/missing.md')}&token=${encodeURIComponent(panel.token)}`);
       assert.equal(missRes.status, 404);
 
-      // POST /api/memory/sync setup propagates initialSync failure instead of returning false ok: true
-      const badSyncRes = await fetch(`${panel.origin}/api/memory/sync`, {
+      // Unverified POST /api/memory/sync setup MUST be blocked under Scheme 3 GitHub auth guard
+      const badRemote = path.join(tmp, 'nonexistent-bare-remote.git');
+      const unauthSetupRes = await fetch(`${panel.origin}/api/memory/sync`, {
         method: 'POST',
         headers: { 'x-sidecar-token': panel.token, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'setup',
-          remoteUrl: path.join(tmp, 'nonexistent-bare-remote.git'),
+          remoteUrl: badRemote,
           syncRole: 'primary',
         }),
       });
-      assert.equal(badSyncRes.status, 400);
-      const badSyncJson = await badSyncRes.json();
-      assert.equal(badSyncJson.ok, false);
-      assert.ok(badSyncJson.error);
-      assert.equal(badSyncJson.initialSync?.ok, false);
-      assert.equal(badSyncJson.initialSync?.qc?.verdict, 'FAIL');
-      const bugItemId = badSyncJson.initialSync?.qc?.bugRecord?.itemId;
+      assert.equal(unauthSetupRes.status, 400);
+      const unauthSetupJson = await unauthSetupRes.json();
+      assert.equal(unauthSetupJson.ok, false);
+      assert.equal(unauthSetupJson.reason, 'github-auth-required');
+      assert.equal(unauthSetupJson.verificationRequired, true);
+
+      // Seed nonexistent local bare remote directly and verify sync failure records QC FAIL + BUG memory entry
+      const seeded = setupSync({
+        storeDir: memDir,
+        env: { ...process.env, ...env },
+        remoteUrl: badRemote,
+        syncRole: 'primary',
+      });
+      assert.equal(seeded.ok, true);
+      const syncFailRes = await fetch(`${panel.origin}/api/memory/sync`, {
+        method: 'POST',
+        headers: { 'x-sidecar-token': panel.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'sync' }),
+      });
+      assert.equal(syncFailRes.status, 200);
+      const syncFailJson = await syncFailRes.json();
+      assert.equal(syncFailJson.ok, false);
+      assert.ok(syncFailJson.error);
+      assert.equal(syncFailJson.qc?.verdict, 'FAIL');
+      const bugItemId = syncFailJson.qc?.bugRecord?.itemId;
       assert.ok(bugItemId, 'expected BUG memory itemId on failed sync');
 
       // Overview exposes lastReport and /api/memory/item reads back the recorded BUG entry cleanly

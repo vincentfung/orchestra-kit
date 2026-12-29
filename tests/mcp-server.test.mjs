@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -197,7 +199,7 @@ describe('Zero-dep Stdio MCP Server (--host scoped)', () => {
       const init = await client.request(1, 'initialize', { protocolVersion: '2024-11-05', capabilities: {} });
       assert.equal(init.result.protocolVersion, '2024-11-05');
       assert.deepEqual(init.result.capabilities, { tools: {} });
-      assert.deepEqual(init.result.serverInfo, { name: 'orchestra-kit-mcp', version: '2.4.1' });
+      assert.deepEqual(init.result.serverInfo, { name: 'orchestra-kit-mcp', version: '2.5.0' });
 
       client.notify('notifications/initialized', {});
 

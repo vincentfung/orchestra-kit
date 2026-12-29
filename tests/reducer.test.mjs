@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyEvent, buildSnapshot, classifyBotLayer, createState, estimateContextWindow, shortModelLabel } from '../lib/dispatch-hub/reducer.mjs';
@@ -389,7 +391,7 @@ describe('reducer', () => {
     assert.equal(byId['cur-1'].runSeq, 2);
   });
 
-  test('v2.4.1 QA regressions: Claude date label, unnamed usage retention, per-model ctxWindow, board runSeq, waiting split', () => {
+  test('v2.5.0 QA regressions: Claude date label, unnamed usage retention, per-model ctxWindow, board runSeq, waiting split', () => {
     assert.equal(shortModelLabel('claude-sonnet-4-20250514'), 'Sonnet 4');
     assert.equal(shortModelLabel('claude-sonnet-5-5-high'), 'Sonnet 5.5');
 

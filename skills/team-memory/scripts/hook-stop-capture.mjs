@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 // hook-stop-capture.mjs - Antigravity Stop hook that records a concise, redacted
 // session proposal into ~/.agents/memory/inbox/YYYY-MM-DD/antigravity-notes.md.
 // Always fails open and outputs {}.
@@ -13,6 +15,11 @@ import {
   proposeMemory,
 } from './team-memory.mjs';
 import { loadSyncConfig, triggerBackgroundSync } from './memory-sync.mjs';
+import {
+  computeEpisodeHash,
+  computeSessionContentHash,
+  hasSavedEpisodeHash,
+} from '../../../lib/dispatch-hub/session-window.mjs';
 
 // Hard minimum shared by every script in these skills. Recommended: 24.
 export const MIN_NODE_MAJOR = 22;
@@ -67,19 +74,39 @@ export function runStopCapture(stdinText = '', env = process.env) {
     const userSnippet = String(payload.lastUserInput || '').replace(/\s+/g, ' ').slice(0, 140);
     const summarySnippet = finalText.replace(/\s+/g, ' ').slice(0, 200);
     const convShort = String(payload.conversationId || '').slice(0, 8) || 'session';
-    const note = [
-      `project: ${project} | conv: ${convShort} | toolSteps: ${toolCalls}`,
-      userSnippet ? `ask: ${userSnippet}` : null,
-      summarySnippet ? `outcome: ${summarySnippet}` : null,
-    ].filter(Boolean).join('\n');
-
-    proposeMemory(storeDir, {
-      agent: 'antigravity',
-      role: 'director',
-      task: convShort,
-      note,
-      env,
+    const turnHash = computeEpisodeHash({
+      host: 'antigravity',
+      sessionId: payload.conversationId || convShort,
+      project,
+      situation: userSnippet,
+      outcome: summarySnippet,
+      turnRange: [0, toolCalls],
     });
+    const sessionHash = computeSessionContentHash({
+      host: 'antigravity',
+      sessionId: payload.conversationId || convShort,
+      project,
+      situation: userSnippet,
+      outcome: summarySnippet,
+    });
+    // Option A convergence: avoid writing duplicate inbox/ note when Hub session-window already extracted this hash.
+    const alreadyInEpisodes = hasSavedEpisodeHash(sessionHash, { env }) || hasSavedEpisodeHash(turnHash, { env });
+    if (!alreadyInEpisodes) {
+      const note = [
+        `project: ${project} | conv: ${convShort} | toolSteps: ${toolCalls}`,
+        userSnippet ? `ask: ${userSnippet}` : null,
+        summarySnippet ? `outcome: ${summarySnippet}` : null,
+      ].filter(Boolean).join('\n');
+
+      proposeMemory(storeDir, {
+        agent: 'antigravity',
+        role: 'director',
+        task: convShort,
+        note,
+        sessionId: payload.conversationId || '',
+        env,
+      });
+    }
     const syncCfg = loadSyncConfig(env).config;
     triggerBackgroundSync('push', { env, debounceSec: syncCfg.debounceSec ?? 30 });
 

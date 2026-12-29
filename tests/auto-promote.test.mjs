@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -85,7 +87,7 @@ describe('auto-promote Tri-Gate engine', () => {
     assert.equal(log.length, 2);
     const updateAudit = log.find((x) => x.slug === 'alpha');
     const createAudit = log.find((x) => x.slug === 'new-pref');
-    assert.equal(updateAudit.action, 'update');
+    assert.equal(updateAudit.action, 'supersede');
     assert.equal(createAudit.action, 'create');
 
     // Second run with no new inbox notes skips cleanly via cursor

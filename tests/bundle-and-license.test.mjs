@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial
+// Copyright (c) 2026 vincent
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -39,7 +41,7 @@ describe('license attribution and clean-room bundle checks', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugin.json'), 'utf8'));
     assert.equal(manifest.name, 'orchestra-kit');
     assert.equal(manifest.displayName, 'Orchestra Kit (Universal Edition)');
-    assert.equal(manifest.version, '2.4.1');
+    assert.equal(manifest.version, '2.5.0');
     assert.equal(manifest.author.name, 'vincent');
 
     for (const entry of fs.readdirSync(path.join(ROOT, 'skills'), { withFileTypes: true })) {

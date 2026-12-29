@@ -519,6 +519,50 @@ html[data-theme] body {
   background: color-mix(in srgb, var(--st-accent) 12%, transparent);
   font-weight: 600;
 }
+.st-sync-verified {
+  border-color: color-mix(in srgb, var(--st-ok) 45%, transparent);
+  color: var(--st-ok);
+  background: color-mix(in srgb, var(--st-ok) 12%, transparent);
+}
+.st-sync-org-row {
+  display: flex; align-items: center; gap: 5px;
+  font-size: 10.5px; color: var(--st-muted); cursor: pointer;
+}
+.st-sync-org-row input { margin: 0; accent-color: var(--st-accent); }
+.st-sync-auth-card {
+  width: 100%; display: flex; flex-direction: column; gap: 6px;
+  margin-top: 4px; padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--st-accent) 45%, var(--st-border));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--st-accent) 7%, var(--st-card));
+}
+.st-sync-auth-title { font-size: 11px; font-weight: 600; color: var(--st-fg); }
+.st-sync-auth-hint { font-size: 10.5px; color: var(--st-muted); line-height: 1.4; overflow-wrap: anywhere; }
+.st-sync-code-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.st-sync-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 15px; font-weight: 700; letter-spacing: 0.14em;
+  padding: 3px 9px; border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--st-accent) 55%, transparent);
+  background: var(--st-bg); color: var(--st-accent); user-select: all;
+}
+.st-sync-auth-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.st-sync-auth-link {
+  display: inline-flex; align-items: center; font-size: 10.5px; text-decoration: none;
+  padding: 2px 7px; border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--st-accent) 55%, transparent);
+  color: var(--st-accent); background: color-mix(in srgb, var(--st-accent) 12%, transparent);
+  font-weight: 600; white-space: nowrap;
+}
+.st-sync-auth-link:hover { background: color-mix(in srgb, var(--st-accent) 20%, transparent); }
+.st-sync-auth-actions .st-sync-btn,
+.st-sync-code-row .st-sync-btn { margin-left: 0; }
+.st-sync-strip > .st-sync-btn + .st-sync-btn { margin-left: 0; }
+.st-ep-card .st-mem-head { flex-wrap: wrap; }
+.st-ep-card .st-inb-date { flex: none; white-space: nowrap; }
+.st-prom-row { display: flex; gap: 5px; align-items: center; flex-wrap: nowrap; min-width: 0; }
+.st-prom-row .st-action-tag { flex: none; }
+.st-prom-row .st-mem-sub { min-width: 0; flex: 1 1 auto; }
 .st-sync-report {
   width: 100%; margin-top: 3px; border: 1px solid var(--st-border);
   border-radius: 6px; background: var(--st-card); overflow: hidden;
@@ -1649,6 +1693,78 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
   text-align: center; color: var(--st-muted); font-size: 11.5px;
   display: flex; flex-direction: column; align-items: center; gap: 6px;
 }
+
+/* ===== v2.5.0: Layered Memory (Session Window, Thoughts, L1 Episodes, BM25, Evolution) ===== */
+:root { --st-cat-episode: #38bdf8; }
+html[data-theme="dark"] { --st-cat-episode: #38bdf8; }
+html[data-theme="light"] { --st-cat-episode: #0369a1; }
+.st-chip[data-tone="ep"] { color: var(--st-cat-episode); border-color: color-mix(in srgb, var(--st-cat-episode) 45%, transparent); background: color-mix(in srgb, var(--st-cat-episode) 10%, transparent); }
+.st-win-strip {
+  border: 1px solid var(--st-border); border-radius: 6px; padding: 5px 8px;
+  background: var(--st-surface-2); display: flex; flex-direction: column; gap: 4px;
+}
+.st-win-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 11px; }
+.st-win-meta { color: var(--st-muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.st-win-bar { height: 4px; border-radius: 99px; background: color-mix(in srgb, var(--st-fg) 10%, transparent); overflow: hidden; }
+.st-win-bar > i { display: block; height: 100%; border-radius: 99px; background: var(--st-cat-episode); transition: width 0.25s ease; }
+.st-win-bar[data-state="idle"] > i { background: var(--st-muted); }
+.st-win-bar[data-state="extracting"] > i { background: var(--st-accent); animation: st-pulse 1s ease-in-out infinite; }
+.st-thought-card {
+  border: 1px solid color-mix(in srgb, var(--st-warn) 48%, transparent);
+  border-left: 3px solid var(--st-warn);
+  border-radius: 6px; padding: 7px 9px;
+  background: color-mix(in srgb, var(--st-warn) 8%, var(--st-card));
+  display: flex; flex-direction: column; gap: 4px; min-width: 0;
+}
+.st-thought-card[data-kind="precedent"] {
+  border-color: color-mix(in srgb, var(--st-cat-episode) 45%, transparent);
+  border-left-color: var(--st-cat-episode);
+  background: color-mix(in srgb, var(--st-cat-episode) 7%, var(--st-card));
+}
+.st-thought-head { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 11px; font-weight: 650; }
+.st-thought-text { font-size: 11.5px; color: var(--st-fg); line-height: 1.45; overflow-wrap: anywhere; }
+.st-thought-foot { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 10.5px; color: var(--st-muted); }
+.st-verdict-btn {
+  border: 1px solid var(--st-border); background: var(--st-card); color: var(--st-muted);
+  font: inherit; font-size: 10px; padding: 1px 6px; border-radius: 99px; cursor: pointer;
+}
+.st-verdict-btn:hover { color: var(--st-fg); }
+.st-verdict-btn[data-picked="true"][data-v="used"] { color: var(--st-tint-ok-fg); border-color: var(--st-ok); background: color-mix(in srgb, var(--st-ok) 15%, transparent); font-weight: 650; }
+.st-verdict-btn[data-picked="true"][data-v="known"] { color: var(--st-tint-accent-fg); border-color: var(--st-accent); background: color-mix(in srgb, var(--st-accent) 15%, transparent); }
+.st-verdict-btn[data-picked="true"][data-v="outdated"] { color: var(--st-tint-err-fg); border-color: var(--st-err); background: color-mix(in srgb, var(--st-err) 15%, transparent); }
+.st-ep-card {
+  border: 1px solid color-mix(in srgb, var(--st-cat-episode) 32%, var(--st-border));
+  border-left: 3px solid var(--st-cat-episode);
+  border-radius: 6px; padding: 6px 8px; background: var(--st-card);
+  display: flex; flex-direction: column; gap: 4px; min-width: 0;
+}
+.st-ep-kv { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 2px 6px; font-size: 11px; line-height: 1.4; }
+.st-ep-k { color: var(--st-muted); font-weight: 600; white-space: nowrap; }
+.st-ep-v { color: var(--st-fg); overflow-wrap: anywhere; min-width: 0; }
+.st-ep-v.err { color: var(--st-tint-err-fg); }
+.st-ep-v.lesson { color: var(--st-tint-warn-fg); }
+.st-mem-row[data-status="superseded"] { border-style: dashed; opacity: 0.82; }
+.st-mem-row[data-status="superseded"] .st-mem-title { text-decoration: line-through; color: var(--st-muted); }
+.st-mem-v2-meta {
+  display: flex; flex-wrap: wrap; gap: 6px; font-size: 10px; color: var(--st-muted);
+  border-top: 1px dashed var(--st-border); padding-top: 4px; margin-top: 2px; font-variant-numeric: tabular-nums;
+}
+.st-evo-box {
+  border-left: 2px solid var(--st-warn); padding: 3px 7px; font-size: 10.5px;
+  background: color-mix(in srgb, var(--st-warn) 8%, transparent); border-radius: 0 4px 4px 0;
+  color: var(--st-muted); overflow-wrap: anywhere;
+}
+.st-inb-card[data-kind="ep"] { border-left: 3px solid var(--st-cat-episode); }
+.st-inb-badge[data-t="ep"] { color: var(--st-cat-episode); border-color: color-mix(in srgb, var(--st-cat-episode) 45%, transparent); background: color-mix(in srgb, var(--st-cat-episode) 10%, transparent); font-weight: 700; }
+.st-action-tag { font-size: 9.5px; font-weight: 700; padding: 0 5px; border-radius: 3px; font-family: ui-monospace, monospace; }
+.st-action-tag[data-a="create"] { color: var(--st-tint-ok-fg); background: color-mix(in srgb, var(--st-ok) 16%, transparent); }
+.st-action-tag[data-a="merge"], .st-action-tag[data-a="update"] { color: var(--st-tint-accent-fg); background: color-mix(in srgb, var(--st-accent) 16%, transparent); }
+.st-action-tag[data-a="supersede"] { color: var(--st-tint-warn-fg); background: color-mix(in srgb, var(--st-warn) 18%, transparent); }
+.st-pill[data-tone="sup"][data-active="true"] {
+  background: color-mix(in srgb, var(--st-warn) 15%, var(--st-card));
+  border-color: color-mix(in srgb, var(--st-warn) 55%, transparent);
+  color: var(--st-tint-warn-fg);
+}
 </style>
 <style id="st-user-custom-css"></style>
 </head>
@@ -1719,15 +1835,32 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
       syncSetupBtn: 'Setup Sync', syncSetupCmd: 'gh auth login && node skills/team-memory/scripts/memory-sync.mjs setup --create-private --repo UniversalMemory-OrchestraKitCreated',
       syncConfigBtn: 'Configure Sync', syncUrlPlaceholder: 'https://github.com/<user>/UniversalMemory-OrchestraKitCreated.git',
       syncRolePrimary: 'primary (auto-promote)', syncRoleReplica: 'replica (sync only)',
-      syncBindBtn: 'Bind & Sync', syncCreateBtn: 'Create Private Repo', syncLocalBtn: 'Local Only',
+      syncBindBtn: 'Verify & Bind', syncCreateBtn: 'Auth & Create Private Repo', syncLocalBtn: 'Local Only',
       syncCancelBtn: 'Cancel', syncLockedHint: 'Bound & locked \u2014 click Configure Sync to edit',
-      syncSaving: 'Saving\u2026', syncSavedOk: 'Connected & synced', syncUrlRequired: 'Enter a private GitHub repo URL first.',
+      syncSaving: 'Authorizing\u2026', syncSavedOk: 'Verified, bound & synced', syncUrlRequired: 'Enter a private GitHub repo URL first.',
+      syncAllowOrg: 'Allow organization private repo', syncVerifiedChip: 'Verified @{login}',
+      syncAuthTitle: 'GitHub Authorization Code Verification',
+      syncAuthHint: 'Open GitHub, enter the code below, and approve access to verify ownership and privacy:',
+      syncAuthFallbackHint: 'No GitHub App client_id configured \u2014 verified via gh CLI as @{login}. Enter the one-time code below to confirm binding:',
+      syncAuthCopy: 'Copy Code', syncAuthCopied: 'Copied', syncAuthOpen: 'Open GitHub \u2197',
+      syncAuthWaiting: 'Waiting for GitHub approval ({s}s left)\u2026',
+      syncAuthExpired: 'Authorization code expired. Try again.',
+      syncAuthDenied: 'GitHub authorization was denied.',
+      syncAuthCancel: 'Cancel', syncAuthConfirmBtn: 'Confirm Binding', syncAuthConfirmPh: 'Enter 8-char code',
+      syncAuthConfirmRequired: 'Enter the confirmation code shown above.',
       syncReportTitle: 'Last Sync Overview', syncQcTitle: 'Sync Quality Audit',
       syncQcPass: 'QC PASS', syncQcWarn: 'QC WARN', syncQcFail: 'QC FAIL',
       syncPulled: 'Pulled', syncPushed: 'Pushed',
       syncNoDiff: 'Up to date \u2014 no memory file changes in this sync.',
       syncBugRecorded: 'Failure recorded to BUG memory', syncBugViewBtn: 'Open BUG memory entry \u2192',
-      syncBugDedup: ' (deduplicated within 15m)', syncCatCurated: 'Mine', syncCatInbox: 'Pending', syncCatIndex: 'Index',
+      syncBugDedup: ' (deduplicated within 15m)', syncCatCurated: 'Mine', syncCatEpisodes: 'Episodes', syncCatInbox: 'Pending', syncCatIndex: 'Index',
+      memWinActive: 'Auto window', memWinExtracting: 'Extracting L1 episode\u2026', memWinIdle: 'Window idle', memWinIdleLbl: 'idle',
+      memThoughtRule: 'Rule', memThoughtPrec: 'Precedent', memThoughtViewSrc: 'Source',
+      memThoughtUsed: 'Used', memThoughtKnown: 'Known', memThoughtOutdated: 'Outdated',
+      memSubEpisodes: 'Episodes', memNoEpisodes: 'No L1 episodes captured yet.',
+      memEpSituation: 'Context', memEpActions: 'Actions', memEpErrors: 'Errors', memEpOutcome: 'Outcome', memEpLesson: 'Candidate',
+      memIncludeSup: 'Superseded', memSupBadge: 'superseded', memValidFrom: 'Valid', memAsOf: 'As of', memConf: 'Conf',
+      inbKindEp: 'Episode', memEpisodesUnit: 'ep', memDecisionLbl: 'Tier',
       boardColView: 'Column view (left to right)', boardListView: 'List view (active expanded)',
       boardMoreSubs: 'Show {n} more', boardFewerSubs: 'Show fewer',
       boardExpandTask: 'Expand subtasks', boardFoldTask: 'Collapse column',
@@ -1844,15 +1977,32 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
       syncSetupBtn: '\u914d\u7f6e\u540c\u6b65', syncSetupCmd: 'gh auth login && node skills/team-memory/scripts/memory-sync.mjs setup --create-private --repo UniversalMemory-OrchestraKitCreated',
       syncConfigBtn: '\u914d\u7f6e\u540c\u6b65', syncUrlPlaceholder: 'https://github.com/<user>/UniversalMemory-OrchestraKitCreated.git',
       syncRolePrimary: '\u4e3b\u673a primary\uff08\u81ea\u52a8\u664b\u5347\uff09', syncRoleReplica: '\u526f\u673a replica\uff08\u4ec5\u540c\u6b65\uff09',
-      syncBindBtn: '\u7ed1\u5b9a\u5e76\u540c\u6b65', syncCreateBtn: '\u4e00\u952e\u5efa\u79c1\u6709\u4ed3', syncLocalBtn: '\u5207\u56de\u4ec5\u672c\u5730',
+      syncBindBtn: 'GitHub \u6388\u6743\u9a8c\u8bc1\u5e76\u7ed1\u5b9a', syncCreateBtn: '\u6388\u6743\u5e76\u4e00\u952e\u5efa\u79c1\u6709\u4ed3', syncLocalBtn: '\u5207\u56de\u4ec5\u672c\u5730',
       syncCancelBtn: '\u53d6\u6d88', syncLockedHint: '\u5df2\u7ed1\u5b9a\u5e76\u9501\u5b9a\uff0c\u70b9\u51fb\u300c\u914d\u7f6e\u540c\u6b65\u300d\u91cd\u65b0\u7f16\u8f91',
-      syncSaving: '\u914d\u7f6e\u4e2d\u2026', syncSavedOk: '\u5df2\u7ed1\u5b9a\u5e76\u5b8c\u6210\u540c\u6b65', syncUrlRequired: '\u8bf7\u5148\u586b\u5199 GitHub \u79c1\u6709\u4ed3\u5e93\u5730\u5740\u3002',
+      syncSaving: '\u6388\u6743\u4e2d\u2026', syncSavedOk: '\u5df2\u5b8c\u6210 GitHub \u6388\u6743\u9a8c\u8bc1\u5e76\u540c\u6b65', syncUrlRequired: '\u8bf7\u5148\u586b\u5199 GitHub \u79c1\u6709\u4ed3\u5e93\u5730\u5740\u3002',
+      syncAllowOrg: '\u5141\u8bb8\u7ed1\u5b9a\u7ec4\u7ec7\u79c1\u6709\u4ed3', syncVerifiedChip: '\u5df2\u9a8c @{login}',
+      syncAuthTitle: 'GitHub \u6388\u6743\u7801\u9a8c\u8bc1',
+      syncAuthHint: '\u6253\u5f00 GitHub \u9a8c\u8bc1\u9875\uff0c\u8f93\u5165\u4e0b\u65b9\u6388\u6743\u7801\u5e76\u70b9\u51fb\u6388\u6743\uff0c\u4ee5\u6821\u9a8c\u8d26\u53f7\u5f52\u5c5e\u4e0e\u79c1\u6709\u6743\u9650\uff1a',
+      syncAuthFallbackHint: '\u5f53\u524d\u672a\u914d\u7f6e GitHub App client_id\uff0c\u5df2\u901a\u8fc7 gh CLI \u6821\u9a8c\u8eab\u4efd @{login}\u3002\u8bf7\u8f93\u5165\u4e0b\u65b9\u4e00\u6b21\u6027\u786e\u8ba4\u7801\u5b8c\u6210\u7ed1\u5b9a\uff1a',
+      syncAuthCopy: '\u590d\u5236\u6388\u6743\u7801', syncAuthCopied: '\u5df2\u590d\u5236', syncAuthOpen: '\u524d\u5f80 GitHub \u9a8c\u8bc1 \u2197',
+      syncAuthWaiting: '\u7b49\u5f85 GitHub \u6388\u6743\u786e\u8ba4\uff08\u5269\u4f59 {s}s\uff09\u2026',
+      syncAuthExpired: '\u6388\u6743\u7801\u5df2\u8fc7\u671f\uff0c\u8bf7\u91cd\u65b0\u53d1\u8d77\u9a8c\u8bc1\u3002',
+      syncAuthDenied: '\u5df2\u62d2\u7edd GitHub \u6388\u6743\u3002',
+      syncAuthCancel: '\u53d6\u6d88\u9a8c\u8bc1', syncAuthConfirmBtn: '\u786e\u8ba4\u7ed1\u5b9a', syncAuthConfirmPh: '\u8f93\u5165 8 \u4f4d\u786e\u8ba4\u7801',
+      syncAuthConfirmRequired: '\u8bf7\u5148\u8f93\u5165\u4e0a\u65b9\u663e\u793a\u7684\u786e\u8ba4\u7801\u3002',
       syncReportTitle: '\u672c\u6b21\u540c\u6b65\u6982\u89c8', syncQcTitle: '\u540c\u6b65\u8d28\u63a7\u5ba1\u6838',
       syncQcPass: '\u8d28\u63a7\u901a\u8fc7', syncQcWarn: '\u8d28\u63a7\u63d0\u9192', syncQcFail: '\u8d28\u63a7\u5931\u8d25',
       syncPulled: '\u62c9\u53d6', syncPushed: '\u63a8\u9001',
       syncNoDiff: '\u672c\u6b21\u4e0e\u8fdc\u7aef\u4e00\u81f4\uff0c\u65e0\u65b0\u589e\u6216\u4fee\u6539\u8bb0\u5fc6\u6587\u4ef6\u3002',
       syncBugRecorded: '\u5931\u8d25\u5df2\u81ea\u52a8\u8bb0\u5f55\u5230 BUG \u8bb0\u5fc6', syncBugViewBtn: '\u67e5\u770b\u8be5 BUG \u8bb0\u5fc6 \u2192',
-      syncBugDedup: '\uff0815 \u5206\u949f\u5185\u5df2\u53bb\u91cd\uff09', syncCatCurated: '\u6211\u7684', syncCatInbox: '\u5f85\u6574\u7406', syncCatIndex: '\u7d22\u5f15',
+      syncBugDedup: '\uff0815 \u5206\u949f\u5185\u5df2\u53bb\u91cd\uff09', syncCatCurated: '\u6211\u7684', syncCatEpisodes: '\u60c5\u666f', syncCatInbox: '\u5f85\u6574\u7406', syncCatIndex: '\u7d22\u5f15',
+      memWinActive: '\u81ea\u52a8\u7a97\u53e3', memWinExtracting: '\u6b63\u5728\u62bd\u53d6 L1 \u60c5\u666f\u2026', memWinIdle: '\u7a97\u53e3\u7a7a\u95f2\u4f11\u7720', memWinIdleLbl: '\u7a7a\u95f2',
+      memThoughtRule: '\u907f\u5751\u89c4\u5219', memThoughtPrec: '\u5386\u53f2\u5148\u4f8b', memThoughtViewSrc: '\u67e5\u770b\u6765\u6e90',
+      memThoughtUsed: '\u5df2\u91c7\u7eb3', memThoughtKnown: '\u5df2\u77e5', memThoughtOutdated: '\u5df2\u8fc7\u65f6',
+      memSubEpisodes: '\u60c5\u666f', memNoEpisodes: '\u6682\u672a\u62bd\u53d6 L1 \u60c5\u666f\u8bb0\u5f55\u3002',
+      memEpSituation: '\u60c5\u5883', memEpActions: '\u52a8\u4f5c', memEpErrors: '\u62a5\u9519', memEpOutcome: '\u7ed3\u8bba', memEpLesson: '\u5019\u9009',
+      memIncludeSup: '\u542b\u5df2\u53d6\u4ee3', memSupBadge: '\u5df2\u53d6\u4ee3', memValidFrom: '\u751f\u6548', memAsOf: '\u786e\u8ba4', memConf: '\u7f6e\u4fe1',
+      inbKindEp: '\u60c5\u666f', memEpisodesUnit: '\u60c5\u666f', memDecisionLbl: '\u51b3\u7b56',
       boardColView: '\u5217\u5f0f\u89c6\u56fe\uff08\u4ece\u5de6\u5230\u53f3\uff09', boardListView: '\u5217\u8868\u89c6\u56fe\uff08\u4ec5\u5c55\u5f00\u8fdb\u884c\u4e2d\uff09',
       boardMoreSubs: '\u5c55\u5f00\u5176\u4f59 {n} \u9879', boardFewerSubs: '\u6536\u8d77\u591a\u4f59\u9879',
       boardExpandTask: '\u70b9\u51fb\u5c55\u5f00\u5b50\u4efb\u52a1', boardFoldTask: '\u6298\u53e0\u6b64\u5217',
@@ -1940,7 +2090,9 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
     'data-show': 1, 'data-swatch': 1, 'data-currency': 1, 'data-main': 1,
     'min': 1, 'max': 1, 'step': 1, 'id': 1, 'checked': 1, 'aria-pressed': 1,
     'tabindex': 1, 'data-state': 1, 'data-open': 1, 'data-slow': 1, 'data-mode': 1, 'data-free': 1, 'data-cur': 1, 'data-m': 1,
-    'data-live': 1, 'data-history': 1, 'data-has-val': 1, 'data-t': 1
+    'data-live': 1, 'data-history': 1, 'data-has-val': 1, 'data-t': 1,
+    'href': 1, 'target': 1, 'rel': 1,
+    'data-status': 1, 'data-v': 1, 'data-picked': 1, 'data-a': 1, 'data-auth-mode': 1
   };
   var BOARD_LAYOUT_KEY = 'orchestra-kit.boardLayout';
   var boardLayout = (function () {
@@ -2190,7 +2342,10 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
         if (v == null || v === false) return;
         if (k === 'text') n.textContent = String(v);
         else if (k.slice(0, 2) === 'on') n.addEventListener(k.slice(2), v);
-        else if (ATTR_OK[k]) n.setAttribute(k, v === true ? '' : String(v));
+        else if (k === 'href') {
+          var hrefStr = String(v);
+          if (/^https:\/\/[^\s"'<>]+$/i.test(hrefStr)) n.setAttribute('href', hrefStr);
+        } else if (ATTR_OK[k]) n.setAttribute(k, v === true ? '' : String(v));
       });
     }
     for (var i = 2; i < arguments.length; i++) {
@@ -2254,9 +2409,13 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
     tab: 'session', subTab: 'summary', type: 'all', q: '', onlySession: false, expandedId: '',
     loading: false, error: '', loadedKey: '', overview: null, items: {}, itemLoading: '',
     aiBusy: false, aiNote: '', syncBusy: false, syncNote: '', syncNoteTone: '', syncNoteAt: '', openSyncSetup: false, syncEditing: false, openSyncReport: false, autoTriggeredKey: '', openGuidance: false, openProfile: false, openPromoteDetails: false,
-    inbDim: 'none', inbDate: '', inbAgent: '', inbDevice: '', inbProject: '', inbKind: '', inbCapped: true, inbDayOpen: {}, inbDayLimit: {}
+    inbDim: 'none', inbDate: '', inbAgent: '', inbDevice: '', inbProject: '', inbKind: '', inbCapped: true, inbDayOpen: {}, inbDayLimit: {},
+    includeSuperseded: false, thoughtVerdicts: {},
+    searchSeq: 0, searchKey: '', searchItems: null,
+    authChallenge: null, authCopied: false, authAllowOrg: false, authConfirmCode: ''
   };
   var memTimer = null;
+  var syncAuthTimer = null;
   var urlSession = params.get('session') || hostConversationId || '';
   var selected = urlSession;
   var lastRenderedSessionId = '';
@@ -2283,15 +2442,57 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
   },
     el('option', { value: 'primary', text: t('syncRolePrimary') }),
     el('option', { value: 'replica', text: t('syncRoleReplica') }));
+  var memSyncConfirmEl = el('input', {
+    'class': 'st-input', type: 'text', placeholder: t('syncAuthConfirmPh'),
+    oninput: function () { memState.authConfirmCode = memSyncConfirmEl.value || ''; }
+  });
   var memTabsEl = el('div', { 'class': 'st-tabs' });
   var memToolbarEl = el('div', { 'class': 'st-mem-toolbar' });
   var memBodyEl = el('div', { 'class': 'st-mem-list' });
+  function runCuratedBm25Search() {
+    var q = String(memState.q || '').trim();
+    if (!q) {
+      memState.searchSeq += 1;
+      memState.searchKey = '';
+      memState.searchItems = null;
+      renderMemoryBody();
+      return;
+    }
+    if (memState.tab !== 'curated') {
+      renderMemoryBody();
+      return;
+    }
+    var inc = memState.includeSuperseded ? '1' : '0';
+    var sKey = [q, memState.type || 'all', inc].join('|');
+    var seq = ++memState.searchSeq;
+    fetch('/api/memory/search?q=' + encodeURIComponent(q)
+      + '&type=' + encodeURIComponent(memState.type || 'all')
+      + '&includeSuperseded=' + inc
+      + '&limit=40&' + query(), { headers: headers() })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (seq !== memState.searchSeq) return;
+        if (data && Array.isArray(data.items)) {
+          memState.searchKey = sKey;
+          memState.searchItems = data.items;
+        }
+        renderMemoryBody();
+      })
+      .catch(function () {
+        if (seq !== memState.searchSeq) return;
+        renderMemoryBody();
+      });
+  }
+
   var memSearchEl = el('input', {
     'class': 'st-input', type: 'search', placeholder: t('memSearchPlaceholder'),
     oninput: function () {
       memState.q = memSearchEl.value || '';
       clearTimeout(memTimer);
-      memTimer = setTimeout(function () { renderMemoryBody(); }, 100);
+      memTimer = setTimeout(function () {
+        if (memState.tab === 'curated') runCuratedBm25Search();
+        else renderMemoryBody();
+      }, 120);
     }
   });
   var botSearchEl = el('input', {
@@ -2428,6 +2629,14 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
       headChildren.push(el('span', { 'class': 'st-chip', 'data-tone': 'accent', text: item.agent }));
     }
     if (badgeNode) headChildren.push(badgeNode);
+    if (item.status === 'superseded') {
+      headChildren.push(el('span', { 'class': 'st-chip', 'data-tone': 'warn', text: t('memSupBadge') }));
+    }
+    if (Array.isArray(item.matchTags)) {
+      item.matchTags.slice(0, 2).forEach(function (mt) {
+        if (mt.indexOf('BM25') === 0) headChildren.push(el('span', { 'class': 'st-chip', 'data-tone': 'ep', text: mt }));
+      });
+    }
     headChildren.push(el('span', { 'class': 'st-mem-title', title: item.title, text: item.title }));
     if (item.date) headChildren.push(el('span', { 'class': 'st-muted', text: item.date }));
 
@@ -2440,7 +2649,15 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
       subText ? el('div', { 'class': 'st-mem-sub', text: subText }) : null);
 
     var cardNodes = [btn];
+    if (item.status === 'superseded' && item.supersededBy) {
+      cardNodes.push(el('div', { 'class': 'st-evo-box', text: '\u2190 ' + item.supersededBy }));
+    }
     if (isOpen) {
+      var metaBits = [];
+      if (item.validFrom) metaBits.push(t('memValidFrom') + ' ' + String(item.validFrom).slice(0, 10));
+      if (item.asOf) metaBits.push(t('memAsOf') + ' ' + String(item.asOf).slice(0, 10));
+      if (item.confidence != null) metaBits.push(t('memConf') + ' ' + Number(item.confidence).toFixed(2));
+      if (metaBits.length) cardNodes.push(el('div', { 'class': 'st-mem-v2-meta', text: metaBits.join(' \u00b7 ') }));
       if (memState.itemLoading === item.id) {
         cardNodes.push(el('div', { 'class': 'st-muted', text: t('memLoading') }));
       } else {
@@ -2452,7 +2669,7 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
         }
       }
     }
-    return el('div', { 'class': 'st-mem-row' }, cardNodes);
+    return el('div', { 'class': 'st-mem-row', 'data-status': item.status || 'active' }, cardNodes);
   }
 
   function renderMemoryTabs() {
@@ -2545,6 +2762,7 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
     if (memState.tab === 'curated') {
       var counts = memState.overview?.counts || {};
       var byType = counts.byType || {};
+      var supN = counts.superseded || 0;
       var chips = [
         ['all', t('memAll'), counts.curated != null ? counts.curated : null],
         ['user', t('memUser'), byType.user != null ? byType.user : null],
@@ -2552,16 +2770,34 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
         ['project', t('memProject'), byType.project != null ? byType.project : null],
         ['reference', t('memReference'), byType.reference != null ? byType.reference : null]
       ];
-      rows.push(el('div', { 'class': 'st-tag-row' }, chips.map(function (c) {
+      var chipNodes = chips.map(function (c) {
         return el('button', {
           'class': 'st-pill', type: 'button', 'data-cat': c[0],
           'data-active': memState.type === c[0] ? 'true' : 'false',
-          onclick: function () { memState.type = c[0]; renderMemoryToolbar(); renderMemoryBody(); }
+          onclick: function () {
+            memState.type = c[0];
+            renderMemoryToolbar();
+            if (String(memState.q || '').trim()) runCuratedBm25Search();
+            else renderMemoryBody();
+          }
         },
           icon(categoryIcon(c[0]), { size: 12 }),
           el('span', { text: c[1] }),
           c[2] != null ? el('span', { 'class': 'st-pill-cnt', text: c[2] }) : null);
-      })));
+      });
+      if (supN > 0) {
+        chipNodes.push(el('button', {
+          'class': 'st-pill', type: 'button', 'data-tone': 'sup',
+          'data-active': memState.includeSuperseded ? 'true' : 'false',
+          onclick: function () {
+            memState.includeSuperseded = !memState.includeSuperseded;
+            renderMemoryToolbar();
+            if (String(memState.q || '').trim()) runCuratedBm25Search();
+            else renderMemoryBody();
+          }
+        }, el('span', { text: t('memIncludeSup') + ' (' + supN + ')' })));
+      }
+      rows.push(el('div', { 'class': 'st-tag-row' }, chipNodes));
     } else if (memState.tab === 'inbox') {
       var ovInb = memState.overview || {};
       var allInb = Array.isArray(ovInb.inbox) ? ovInb.inbox : [];
@@ -2659,12 +2895,14 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
         })));
       } else if (memState.inbDim === 'kind') {
         var kSpecs = [
+          ['ep', t('inbKindEp'), 'accent'],
           ['bug', t('inbKindBug'), 'err'],
           ['cand', t('inbKindCand'), 'warn'],
           ['note', t('inbKindNote'), '']
         ];
         rows.push(el('div', { 'class': 'st-inb-bar-l2' }, kSpecs.map(function (sp) {
-          var cnt = allInb.filter(function (e) { return classifyInboxEntry(e, pqList) === sp[0]; }).length;
+          var epCnt = Array.isArray(ovInb.episodes) ? ovInb.episodes.length : 0;
+          var cnt = sp[0] === 'ep' ? epCnt : allInb.filter(function (e) { return classifyInboxEntry(e, pqList) === sp[0]; }).length;
           return el('button', {
             'class': 'st-inb-val-chip', type: 'button', 'data-tone': sp[2] || null,
             'data-active': memState.inbKind === sp[0] ? 'true' : 'false',
@@ -2681,7 +2919,7 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
       if (memState.inbAgent) activeTags.push([t('inbDimAgent') + ': ' + memState.inbAgent, function () { memState.inbAgent = ''; rerenderInb(); }]);
       if (memState.inbDevice) activeTags.push([t('inbDimDevice') + ': ' + memState.inbDevice, function () { memState.inbDevice = ''; rerenderInb(); }]);
       if (memState.inbProject) activeTags.push([t('inbDimProject') + ': ' + memState.inbProject, function () { memState.inbProject = ''; rerenderInb(); }]);
-      if (memState.inbKind) activeTags.push([t('inbDimKind') + ': ' + (memState.inbKind === 'bug' ? t('inbKindBug') : (memState.inbKind === 'cand' ? t('inbKindCand') : t('inbKindNote'))), function () { memState.inbKind = ''; rerenderInb(); }]);
+      if (memState.inbKind) activeTags.push([t('inbDimKind') + ': ' + (memState.inbKind === 'bug' ? t('inbKindBug') : (memState.inbKind === 'cand' ? t('inbKindCand') : (memState.inbKind === 'ep' ? t('inbKindEp') : t('inbKindNote')))), function () { memState.inbKind = ''; rerenderInb(); }]);
       if (memState.onlySession) activeTags.push([t('memOnlySession'), function () { memState.onlySession = false; rerenderInb(); }]);
       if (activeTags.length) {
         rows.push(el('div', { 'class': 'st-inb-active-row' },
@@ -2730,8 +2968,64 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
           onclick: function () { triggerAiSummary(true); }
         }) : null));
 
+      var ws = ov.windowStatus || null;
+      var epList = Array.isArray(ov.episodes) ? ov.episodes : [];
+      if (ws && ws.enabled) {
+        var wPct = ws.turnsMax ? Math.min(100, Math.round((ws.turns / ws.turnsMax) * 100)) : 0;
+        var wLbl = ws.state === 'extracting'
+          ? t('memWinExtracting')
+          : (ws.state === 'idle' ? t('memWinIdle') : (t('memWinActive') + ' ' + ws.turns + '/' + ws.turnsMax));
+        var idleMin = Math.floor((ws.idleSec || 0) / 60);
+        var idleMaxMin = Math.max(1, Math.floor((ws.idleMaxSec || 600) / 60));
+        nodes.push(el('div', { 'class': 'st-win-strip' },
+          el('div', { 'class': 'st-win-row' },
+            el('span', { 'class': 'st-dot', 'data-s': ws.state === 'active' ? 'running' : 'idle' }),
+            el('span', { style: 'font-weight:600;font-size:11px', text: wLbl }),
+            el('span', { 'class': 'st-grow' }),
+            el('span', { 'class': 'st-win-meta', text: t('memWinIdleLbl') + ' ' + idleMin + 'm/' + idleMaxMin + 'm' })),
+          el('div', { 'class': 'st-win-bar', 'data-state': ws.state },
+            el('i', { style: 'width:' + (ws.state === 'extracting' ? 100 : wPct) + '%' }))));
+        var activeTh = Array.isArray(ws.activeThoughts) ? ws.activeThoughts : [];
+        activeTh.slice(0, 2).forEach(function (th) {
+          var picked = memState.thoughtVerdicts[th.provenanceId] || th.verdict || '';
+          var sendVerdict = function (v) {
+            memState.thoughtVerdicts[th.provenanceId] = picked === v ? '' : v;
+            renderMemoryBody();
+            if (picked !== v) {
+              var h = headers();
+              h['Content-Type'] = 'application/json';
+              fetch('/api/memory/thought-feedback?' + query(), {
+                method: 'POST', headers: h,
+                body: JSON.stringify({ memoryId: th.provenanceId, verdict: v, session: ss.sessionId || '' })
+              }).catch(function () {});
+            }
+          };
+          nodes.push(el('div', { 'class': 'st-thought-card', 'data-kind': th.kind || 'precedent' },
+            el('div', { 'class': 'st-thought-head' },
+              el('span', { text: 'Memory Thought #' + th.id }),
+              el('span', { 'class': 'st-chip', 'data-tone': th.kind === 'rule' ? 'warn' : 'ep', text: (th.kind === 'rule' ? t('memThoughtRule') : t('memThoughtPrec')) + ' \u00b7 ' + th.confidence }),
+              el('span', { 'class': 'st-grow' }),
+              el('button', {
+                'class': 'st-link-btn', type: 'button', text: t('memThoughtViewSrc'),
+                onclick: function () { memState.tab = 'curated'; memState.type = 'all'; memState.q = ''; memSearchEl.value = ''; renderMemoryView(); openMemoryItem(th.provenanceId); }
+              })),
+            el('div', { 'class': 'st-thought-text', text: th.text }),
+            el('div', { 'class': 'st-thought-foot' },
+              el('span', { text: th.sourceLabel || '' }),
+              el('span', { 'class': 'st-grow' }),
+              [['used', 'memThoughtUsed'], ['known', 'memThoughtKnown'], ['outdated', 'memThoughtOutdated']].map(function (vp) {
+                return el('button', {
+                  'class': 'st-verdict-btn', type: 'button', 'data-v': vp[0],
+                  'data-picked': picked === vp[0] ? 'true' : 'false',
+                  text: t(vp[1]), onclick: function () { sendVerdict(vp[0]); }
+                });
+              }))));
+        });
+      }
+
       var subDefs = [
         ['summary', t('memSubSummary')],
+        ['episodes', t('memSubEpisodes') + ' (' + epList.length + ')'],
         ['read', t('memReadCount') + ' (' + readList.length + ')'],
         ['captured', t('memCapturedCount') + ' (' + capList.length + ')']
       ];
@@ -2830,6 +3124,27 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
           el('div', { 'class': 'st-subsec-body' }, profNodes.length ? profNodes : el('div', { 'class': 'st-muted', text: t('memNoGuidance') })));
         profSec.addEventListener('toggle', function () { memState.openProfile = profSec.open; });
         nodes.push(profSec);
+      } else if (memState.subTab === 'episodes') {
+        if (!epList.length) {
+          nodes.push(el('div', { 'class': 'st-muted', text: t('memNoEpisodes') }));
+        } else {
+          epList.slice(0, 30).forEach(function (ep) {
+            var kvKids = [];
+            if (ep.situation) kvKids.push(el('span', { 'class': 'st-ep-k', text: t('memEpSituation') }), el('span', { 'class': 'st-ep-v', text: ep.situation }));
+            if (Array.isArray(ep.actions) && ep.actions.length) kvKids.push(el('span', { 'class': 'st-ep-k', text: t('memEpActions') }), el('span', { 'class': 'st-ep-v', text: ep.actions.slice(0, 4).join(' \u00b7 ') }));
+            if (Array.isArray(ep.errors) && ep.errors.length) kvKids.push(el('span', { 'class': 'st-ep-k', text: t('memEpErrors') }), el('span', { 'class': 'st-ep-v err', text: ep.errors[0] }));
+            if (ep.outcome) kvKids.push(el('span', { 'class': 'st-ep-k', text: t('memEpOutcome') }), el('span', { 'class': 'st-ep-v', text: ep.outcome }));
+            if (ep.lesson && ep.lesson.text) kvKids.push(el('span', { 'class': 'st-ep-k', text: t('memEpLesson') }), el('span', { 'class': 'st-ep-v lesson', text: ep.lesson.text }));
+            nodes.push(el('div', { 'class': 'st-ep-card' },
+              el('div', { 'class': 'st-mem-head' },
+                el('span', { 'class': 'st-chip', 'data-tone': 'ep', text: ep.host || 'agent' }),
+                ep.trigger ? el('span', { 'class': 'st-chip', text: ep.trigger }) : null,
+                ep.deviceId ? el('span', { 'class': 'st-chip', text: ep.deviceId }) : null,
+                el('span', { 'class': 'st-grow' }),
+                el('span', { 'class': 'st-inb-date', text: ep.date || '' })),
+              el('div', { 'class': 'st-ep-kv' }, kvKids)));
+          });
+        }
       } else if (memState.subTab === 'read') {
         if (!readList.length) {
           nodes.push(el('div', { 'class': 'st-muted', text: t('memNoRead') }));
@@ -2877,11 +3192,21 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
               });
             }))));
         }
-        var needle = String(memState.q || '').trim().toLowerCase();
-        var filtered = (ov.curated || []).filter(function (it) {
-          if (memState.type !== 'all' && it.type !== memState.type) return false;
-          return matchesNeedle([it.title, it.description, it.preview, it.id].join(' '), needle);
-        });
+        var qTrim = String(memState.q || '').trim();
+        var needle = qTrim.toLowerCase();
+        var incKey = memState.includeSuperseded ? '1' : '0';
+        var curSearchKey = [qTrim, memState.type || 'all', incKey].join('|');
+        var filtered;
+        if (qTrim && memState.searchItems && memState.searchKey === curSearchKey) {
+          filtered = memState.searchItems;
+        } else {
+          var curPool = [].concat(ov.curated || []);
+          if (memState.includeSuperseded && Array.isArray(ov.superseded)) curPool = curPool.concat(ov.superseded);
+          filtered = curPool.filter(function (it) {
+            if (memState.type !== 'all' && it.type !== memState.type) return false;
+            return matchesNeedle([it.title, it.description, it.preview, it.id].join(' '), needle);
+          });
+        }
         if (!filtered.length) nodes.push(el('div', { 'class': 'st-muted', text: t('memNoCurated') }));
         else filtered.slice(0, 60).forEach(function (it) { nodes.push(renderMemoryItemCard(it)); });
       }
@@ -2893,14 +3218,18 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
         var recP = Array.isArray(ap.recentPromotions) ? ap.recentPromotions : [];
         var pendP = Array.isArray(ap.pendingQueue) ? ap.pendingQueue : [];
         if (ap.mode || recP.length || pendP.length) {
+          var ac = ap.actionCounts || {};
           var apSummary = t('memAutoPromoteBar') + ': ' + (ap.enabled ? ap.mode : 'off')
-            + ' \u00b7 ' + t('memRecentPromotes') + ' ' + recP.length
+            + (ap.decisionTier ? (' \u00b7 ' + t('memDecisionLbl') + ':' + ap.decisionTier) : '')
+            + ' \u00b7 C' + (ac.create || 0) + '/M' + (ac.merge || 0) + '/S' + (ac.supersede || 0)
             + ' \u00b7 ' + t('memPendingQueue') + ' ' + pendP.length;
           var apBody = [];
           if (recP.length) {
             apBody.push(el('div', { 'class': 'st-muted', text: t('memRecentPromotes') }));
             recP.forEach(function (pr) {
-              apBody.push(el('div', { 'class': 'st-mem-sub', text: pr.title + ' (' + pr.relPath + ')' }));
+              apBody.push(el('div', { 'class': 'st-prom-row' },
+                el('span', { 'class': 'st-action-tag', 'data-a': pr.action || 'create', text: String(pr.action || 'create').toUpperCase() }),
+                el('span', { 'class': 'st-mem-sub', text: pr.title + ' (' + pr.relPath + ')' })));
             });
           }
           if (pendP.length) {
@@ -2920,13 +3249,33 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
         var sessionSet = {};
         (ov.sessionSummary?.capturedEntries || []).forEach(function (x) { sessionSet[x.id] = 1; });
         var hasAnyInbFilter = Boolean(memState.onlySession || memState.inbDate || memState.inbAgent || memState.inbDevice || memState.inbProject || memState.inbKind || inbNeedle);
-        var inbList = (ov.inbox || []).filter(function (it) {
+        var inbPool = [].concat(ov.inbox || []);
+        if ((!memState.inbKind || memState.inbKind === 'ep') && Array.isArray(ov.episodes)) {
+          ov.episodes.forEach(function (ep) {
+            inbPool.push({
+              id: ep.id,
+              file: ep.file || '',
+              date: ep.date || '',
+              tsMs: ep.tsMs || 0,
+              agent: ep.host || 'agent',
+              device: ep.deviceId || '',
+              project: ep.project || '',
+              kind: 'ep',
+              conv: String(ep.sessionId || '').slice(0, 8),
+              title: ep.situation || ep.outcome || ep.id,
+              preview: (ep.outcome || '') + (ep.lesson && ep.lesson.text ? (' \u00b7 ' + ep.lesson.text) : ''),
+              _isEpisode: true,
+              _rawEpisode: ep
+            });
+          });
+        }
+        var inbList = inbPool.filter(function (it) {
           if (memState.onlySession && !sessionSet[it.id]) return false;
           if (!inboxMatchesDate(it.date || '', memState.inbDate)) return false;
           if (memState.inbAgent && (it.agent || 'agent') !== memState.inbAgent) return false;
           if (memState.inbDevice && (it.device || t('inbUnlabeled')) !== memState.inbDevice) return false;
           if (memState.inbProject && (it.project || t('inbNoProj')) !== memState.inbProject) return false;
-          if (memState.inbKind && classifyInboxEntry(it, pendP) !== memState.inbKind) return false;
+          if (memState.inbKind && (it.kind === 'ep' ? 'ep' : classifyInboxEntry(it, pendP)) !== memState.inbKind) return false;
           return matchesNeedle([it.title, it.preview, it.agent, it.device, it.project, it.conv].join(' '), inbNeedle);
         });
         if (!inbList.length) {
@@ -2976,9 +3325,10 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
               var shownItems = items.slice(0, dayLim);
               var remItems = items.length - shownItems.length;
               shownItems.forEach(function (it) {
-                var eKind = classifyInboxEntry(it, pendP);
+                var eKind = it.kind === 'ep' ? 'ep' : classifyInboxEntry(it, pendP);
                 var openCard = memState.expandedId === it.id;
                 var badges = [el('span', { 'class': 'st-inb-badge', 'data-t': 'agent', text: it.agent || 'agent' })];
+                if (eKind === 'ep') badges.push(el('span', { 'class': 'st-inb-badge', 'data-t': 'ep', text: t('inbKindEp') }));
                 if (eKind === 'bug') badges.push(el('span', { 'class': 'st-inb-badge', 'data-t': 'bug', text: 'BUG' }));
                 if (eKind === 'cand') badges.push(el('span', { 'class': 'st-inb-badge', 'data-t': 'cand', text: t('inbKindCand') }));
                 badges.push(el('span', { 'class': 'st-inb-badge', 'data-t': 'device', text: it.device || t('inbUnlabeled') }));
@@ -2999,9 +3349,13 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
                   }, cardKids)
                 ];
                 if (openCard) {
-                  var fullItem = memState.items[it.id];
-                  if (memState.itemLoading === it.id) wrapKids.push(el('div', { 'class': 'st-muted', text: t('memLoading') }));
-                  else if (fullItem) wrapKids.push(el('pre', { 'class': 'st-mem-body', text: fullItem.body + (fullItem.truncated ? '\n' + t('memTruncated') : '') }));
+                  if (it._isEpisode && it._rawEpisode) {
+                    wrapKids.push(el('pre', { 'class': 'st-mem-body', text: JSON.stringify(it._rawEpisode, null, 2) }));
+                  } else {
+                    var fullItem = memState.items[it.id];
+                    if (memState.itemLoading === it.id) wrapKids.push(el('div', { 'class': 'st-muted', text: t('memLoading') }));
+                    else if (fullItem) wrapKids.push(el('pre', { 'class': 'st-mem-body', text: fullItem.body + (fullItem.truncated ? '\n' + t('memTruncated') : '') }));
+                  }
                 }
                 gKids.push(el('div', {
                   'class': 'st-inb-card',
@@ -3031,6 +3385,199 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
     }
   }
 
+  function stopSyncAuthPoll() {
+    if (syncAuthTimer) {
+      clearTimeout(syncAuthTimer);
+      syncAuthTimer = null;
+    }
+  }
+
+  function postMemorySyncJson(payload) {
+    var h = headers();
+    h['Content-Type'] = 'application/json';
+    return fetch('/api/memory/sync?' + query(), {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify(payload)
+    }).then(function (r) {
+      return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+    });
+  }
+
+  function finishAuthBindingResponse(data, httpOk) {
+    stopSyncAuthPoll();
+    memState.syncBusy = false;
+    memState.authChallenge = null;
+    memState.authCopied = false;
+    memState.authConfirmCode = '';
+    memSyncConfirmEl.value = '';
+    if (data && data.syncStatus && memState.overview) memState.overview.sync = data.syncStatus;
+    if (!httpOk || (data && data.ok === false)) {
+      memState.syncNote = (data && (data.blocked === 'secret' ? t('syncBlocked') : (data.error || t('syncError')))) || t('syncError');
+      memState.syncNoteTone = 'err';
+      memState.syncNoteAt = new Date().toISOString();
+      if (data && data.qc && data.qc.verdict === 'FAIL') memState.openSyncReport = true;
+      memState.openSyncSetup = true;
+      memState.syncEditing = true;
+    } else {
+      syncUrlDirty = false;
+      syncRoleDirty = false;
+      memState.syncEditing = false;
+      memState.openSyncSetup = false;
+      memState.syncNote = t('syncSavedOk');
+      memState.syncNoteTone = 'ok';
+      if (data && data.report) memState.openSyncReport = true;
+    }
+    loadMemoryOverview(false);
+  }
+
+  function scheduleSyncAuthPoll(challengeId, delayMs) {
+    stopSyncAuthPoll();
+    syncAuthTimer = setTimeout(function () {
+      if (!memState.authChallenge || memState.authChallenge.challengeId !== challengeId) return;
+      postMemorySyncJson({ action: 'auth_poll', challengeId: challengeId })
+        .then(function (res) {
+          var d = res.data || {};
+          if (d.status === 'verified' || (d.status === 'rejected') || (d.status === 'busy')) {
+            finishAuthBindingResponse(d, res.ok);
+            return;
+          }
+          if (d.status === 'expired' || d.status === 'denied' || d.status === 'error' || d.ok === false) {
+            stopSyncAuthPoll();
+            memState.syncBusy = false;
+            memState.authChallenge = null;
+            memState.syncNote = d.status === 'expired' ? t('syncAuthExpired')
+              : d.status === 'denied' ? t('syncAuthDenied')
+              : (d.error || t('syncError'));
+            memState.syncNoteTone = 'err';
+            renderMemorySyncStrip();
+            return;
+          }
+          var nextMs = Math.max(2000, Number(d.nextPollInMs) || ((Number(d.intervalSec) || 5) * 1000));
+          renderMemorySyncStrip();
+          scheduleSyncAuthPoll(challengeId, nextMs);
+        })
+        .catch(function (err) {
+          stopSyncAuthPoll();
+          memState.syncBusy = false;
+          memState.authChallenge = null;
+          memState.syncNote = String((err && err.message) || t('syncError'));
+          memState.syncNoteTone = 'err';
+          renderMemorySyncStrip();
+        });
+    }, Math.max(1500, delayMs || 5000));
+  }
+
+  function startGitHubSyncAuth(opts) {
+    if (memState.syncBusy) return;
+    stopSyncAuthPoll();
+    memState.syncBusy = true;
+    memState.authCopied = false;
+    memState.authConfirmCode = '';
+    memSyncConfirmEl.value = '';
+    memState.syncNote = '';
+    memState.syncNoteTone = '';
+    renderMemorySyncStrip();
+    var payload = {
+      action: 'auth_start',
+      syncRole: opts.syncRole || 'primary',
+      allowOrg: Boolean(opts.allowOrg),
+      repoName: opts.repoName || ''
+    };
+    if (opts.createPrivate) payload.createPrivate = true;
+    else payload.remoteUrl = opts.remoteUrl || '';
+    postMemorySyncJson(payload)
+      .then(function (res) {
+        var d = res.data || {};
+        if (!res.ok || d.ok === false || !d.challengeId) {
+          memState.syncBusy = false;
+          memState.authChallenge = null;
+          memState.syncNote = d.error || t('syncError');
+          memState.syncNoteTone = 'err';
+          renderMemorySyncStrip();
+          return;
+        }
+        memState.authChallenge = d;
+        memState.syncBusy = false;
+        renderMemorySyncStrip();
+        if (d.mode === 'device-flow') {
+          scheduleSyncAuthPoll(d.challengeId, (Number(d.intervalSec) || 5) * 1000);
+        }
+      })
+      .catch(function (err) {
+        memState.syncBusy = false;
+        memState.authChallenge = null;
+        memState.syncNote = String((err && err.message) || t('syncError'));
+        memState.syncNoteTone = 'err';
+        renderMemorySyncStrip();
+      });
+  }
+
+  function confirmGhSyncAuth() {
+    var ch = memState.authChallenge;
+    if (!ch || !ch.challengeId || memState.syncBusy) return;
+    var code = String(memSyncConfirmEl.value || memState.authConfirmCode || '').trim();
+    if (!code) {
+      memState.syncNote = t('syncAuthConfirmRequired');
+      memState.syncNoteTone = 'err';
+      renderMemorySyncStrip();
+      return;
+    }
+    memState.syncBusy = true;
+    memState.syncNote = '';
+    memState.syncNoteTone = '';
+    renderMemorySyncStrip();
+    postMemorySyncJson({ action: 'auth_confirm', challengeId: ch.challengeId, confirmCode: code })
+      .then(function (res) {
+        var d = res.data || {};
+        if (d.status === 'mismatch') {
+          memState.syncBusy = false;
+          memState.syncNote = d.error || t('syncError');
+          memState.syncNoteTone = 'err';
+          renderMemorySyncStrip();
+          return;
+        }
+        finishAuthBindingResponse(d, res.ok);
+      })
+      .catch(function (err) {
+        memState.syncBusy = false;
+        memState.syncNote = String((err && err.message) || t('syncError'));
+        memState.syncNoteTone = 'err';
+        renderMemorySyncStrip();
+      });
+  }
+
+  function cancelGitHubSyncAuth() {
+    var ch = memState.authChallenge;
+    stopSyncAuthPoll();
+    memState.authChallenge = null;
+    memState.authCopied = false;
+    memState.authConfirmCode = '';
+    memSyncConfirmEl.value = '';
+    memState.syncBusy = false;
+    memState.syncNote = '';
+    memState.syncNoteTone = '';
+    renderMemorySyncStrip();
+    if (ch && ch.challengeId) {
+      postMemorySyncJson({ action: 'auth_cancel', challengeId: ch.challengeId }).catch(function () {});
+    }
+  }
+
+  function copySyncAuthCode(code) {
+    if (!code) return;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(function () {
+          memState.authCopied = true;
+          renderMemorySyncStrip();
+        }).catch(function () {});
+        return;
+      }
+    } catch (e) {}
+    memState.authCopied = true;
+    renderMemorySyncStrip();
+  }
+
   function callMemorySyncApi(payload) {
     if (memState.syncBusy) return;
     memState.syncBusy = true;
@@ -3038,14 +3585,7 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
     memState.syncNoteTone = '';
     memState.syncNoteAt = '';
     renderMemorySyncStrip();
-    var h = headers();
-    h['Content-Type'] = 'application/json';
-    fetch('/api/memory/sync?' + query(), {
-      method: 'POST',
-      headers: h,
-      body: JSON.stringify(payload)
-    })
-      .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
+    postMemorySyncJson(payload)
       .then(function (res) {
         memState.syncBusy = false;
         if (res.data && res.data.status && memState.overview) memState.overview.sync = res.data.status;
@@ -3067,6 +3607,8 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
           memState.syncNoteTone = 'ok';
           if (res.data.report) memState.openSyncReport = true;
         } else if (payload.action === 'setup' && payload.localOnly) {
+          stopSyncAuthPoll();
+          memState.authChallenge = null;
           syncUrlDirty = false;
           syncRoleDirty = false;
           memState.syncEditing = false;
@@ -3126,6 +3668,12 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
     ];
     if (sync.deviceId) kids.push(el('span', { 'class': 'st-chip', text: sync.deviceId }));
     if (sync.syncRole && isBound) kids.push(el('span', { 'class': 'st-chip', text: sync.syncRole }));
+    if (isBound && sync.verifiedLogin) {
+      kids.push(el('span', {
+        'class': 'st-chip st-sync-verified',
+        text: t('syncVerifiedChip').replace('{login}', sync.verifiedLogin)
+      }));
+    }
     if (sync.lastSyncAt) kids.push(el('span', { text: dur(Math.max(0, Date.now() - Date.parse(sync.lastSyncAt))) + ' ago' }));
     if (isBound) {
       kids.push(el('button', {
@@ -3184,13 +3732,20 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
           memSyncRoleEl.value = sync.syncRole;
         }
       }
-      memSyncUrlEl.disabled = locked || memState.syncBusy;
-      memSyncRoleEl.disabled = locked || memState.syncBusy;
+      memSyncUrlEl.disabled = locked || memState.syncBusy || Boolean(memState.authChallenge);
+      memSyncRoleEl.disabled = locked || memState.syncBusy || Boolean(memState.authChallenge);
       var formKids = [memSyncUrlEl, memSyncRoleEl];
       if (!locked) {
+        var orgChk = el('input', {
+          type: 'checkbox',
+          checked: memState.authAllowOrg,
+          disabled: memState.syncBusy || Boolean(memState.authChallenge),
+          onchange: function () { memState.authAllowOrg = Boolean(orgChk.checked); }
+        });
+        formKids.push(el('label', { 'class': 'st-sync-org-row' }, orgChk, el('span', { text: t('syncAllowOrg') })));
         formKids.push(el('div', { 'class': 'st-sync-actions' },
           el('button', {
-            'class': 'st-sync-btn', 'data-tone': 'accent', type: 'button', disabled: memState.syncBusy,
+            'class': 'st-sync-btn', 'data-tone': 'accent', type: 'button', disabled: memState.syncBusy || Boolean(memState.authChallenge),
             onclick: function () {
               var u = String(memSyncUrlEl.value || '').trim();
               if (!u) {
@@ -3199,18 +3754,18 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
                 renderMemorySyncStrip();
                 return;
               }
-              callMemorySyncApi({ action: 'setup', remoteUrl: u, syncRole: memSyncRoleEl.value || 'primary' });
+              startGitHubSyncAuth({ remoteUrl: u, syncRole: memSyncRoleEl.value || 'primary', allowOrg: memState.authAllowOrg });
             },
             text: memState.syncBusy ? t('syncSaving') : t('syncBindBtn')
           }),
           el('button', {
-            'class': 'st-sync-btn', type: 'button', disabled: memState.syncBusy,
+            'class': 'st-sync-btn', type: 'button', disabled: memState.syncBusy || Boolean(memState.authChallenge),
             onclick: function () {
-              callMemorySyncApi({
-                action: 'setup',
+              startGitHubSyncAuth({
                 createPrivate: true,
                 repoName: sync.repoName || 'UniversalMemory-OrchestraKitCreated',
-                syncRole: memSyncRoleEl.value || 'primary'
+                syncRole: memSyncRoleEl.value || 'primary',
+                allowOrg: memState.authAllowOrg
               });
             },
             text: t('syncCreateBtn')
@@ -3225,6 +3780,8 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
           el('button', {
             'class': 'st-sync-btn', type: 'button', disabled: memState.syncBusy,
             onclick: function () {
+              stopSyncAuthPoll();
+              memState.authChallenge = null;
               syncUrlDirty = false;
               syncRoleDirty = false;
               memState.syncEditing = false;
@@ -3235,14 +3792,69 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
             },
             text: t('syncCancelBtn')
           })));
+        if (memState.authChallenge) {
+          var ch = memState.authChallenge;
+          var remSec = Math.max(0, Math.ceil(((Number(ch.expiresAt) || Date.now()) - Date.now()) / 1000));
+          var authKids = [
+            el('div', { 'class': 'st-sync-auth-title', text: t('syncAuthTitle') }),
+            el('div', {
+              'class': 'st-sync-auth-hint',
+              text: ch.mode === 'gh-confirm'
+                ? t('syncAuthFallbackHint').replace('{login}', ch.authedLogin || '')
+                : t('syncAuthHint')
+            }),
+            el('div', { 'class': 'st-sync-code-row' },
+              el('span', { 'class': 'st-sync-code', text: ch.userCode || '' }),
+              el('button', {
+                'class': 'st-sync-btn', type: 'button',
+                onclick: function () { copySyncAuthCode(ch.userCode || ''); },
+                text: memState.authCopied ? t('syncAuthCopied') : t('syncAuthCopy')
+              }))
+          ];
+          if (ch.mode === 'device-flow') {
+            authKids.push(el('div', { 'class': 'st-sync-auth-actions' },
+              el('a', {
+                'class': 'st-sync-auth-link',
+                href: /^https:\/\/github\.com\//i.test(String(ch.verificationUri || '')) ? ch.verificationUri : 'https://github.com/login/device',
+                target: '_blank', rel: 'noopener noreferrer',
+                text: t('syncAuthOpen')
+              }),
+              el('button', {
+                'class': 'st-sync-btn', type: 'button',
+                onclick: cancelGitHubSyncAuth,
+                text: t('syncAuthCancel')
+              })));
+            authKids.push(el('div', {
+              'class': 'st-sync-auth-hint',
+              text: t('syncAuthWaiting').replace('{s}', String(remSec))
+            }));
+          } else {
+            memSyncConfirmEl.disabled = memState.syncBusy;
+            authKids.push(memSyncConfirmEl);
+            authKids.push(el('div', { 'class': 'st-sync-auth-actions' },
+              el('button', {
+                'class': 'st-sync-btn', 'data-tone': 'accent', type: 'button', disabled: memState.syncBusy,
+                onclick: confirmGhSyncAuth,
+                text: t('syncAuthConfirmBtn')
+              }),
+              el('button', {
+                'class': 'st-sync-btn', type: 'button', disabled: memState.syncBusy,
+                onclick: cancelGitHubSyncAuth,
+                text: t('syncAuthCancel')
+              })));
+          }
+          formKids.push(el('div', { 'class': 'st-sync-auth-card', 'data-auth-mode': ch.mode || 'device-flow' }, authKids));
+        }
       }
       kids.push(el('div', { 'class': 'st-sync-form', 'data-locked': locked ? 'true' : 'false' }, formKids));
     }
     var rptNode = renderSyncReportNode(sync.lastReport);
     if (rptNode) kids.push(rptNode);
     var hadUrlFocus = !memSyncUrlEl.disabled && document.activeElement === memSyncUrlEl;
+    var hadConfirmFocus = !memSyncConfirmEl.disabled && document.activeElement === memSyncConfirmEl;
     memSyncEl.replaceChildren.apply(memSyncEl, kids);
     if (hadUrlFocus && memSyncUrlEl.isConnected) memSyncUrlEl.focus();
+    else if (hadConfirmFocus && memSyncConfirmEl.isConnected) memSyncConfirmEl.focus();
   }
 
   function renderSyncFileList(title, summaryObj) {
@@ -3332,6 +3944,8 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
     // 3. Pulled / pushed content breakdown
     var catCur = ((report.pulled && report.pulled.byCategory && report.pulled.byCategory.curated) || 0)
       + ((report.pushed && report.pushed.byCategory && report.pushed.byCategory.curated) || 0);
+    var catEp = ((report.pulled && report.pulled.byCategory && report.pulled.byCategory.episodes) || 0)
+      + ((report.pushed && report.pushed.byCategory && report.pushed.byCategory.episodes) || 0);
     var catInb = ((report.pulled && report.pulled.byCategory && report.pulled.byCategory.inbox) || 0)
       + ((report.pushed && report.pushed.byCategory && report.pushed.byCategory.inbox) || 0);
     var catIdx = ((report.pulled && report.pulled.byCategory && report.pulled.byCategory.index) || 0)
@@ -3341,6 +3955,7 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
     } else {
       var catChips = [];
       if (catCur) catChips.push(el('span', { 'class': 'st-chip', 'data-tone': 'accent', text: t('syncCatCurated') + ' ' + catCur }));
+      if (catEp) catChips.push(el('span', { 'class': 'st-chip', 'data-tone': 'ep', text: t('syncCatEpisodes') + ' ' + catEp }));
       if (catInb) catChips.push(el('span', { 'class': 'st-chip', text: t('syncCatInbox') + ' ' + catInb }));
       if (catIdx) catChips.push(el('span', { 'class': 'st-chip', text: t('syncCatIndex') + ' ' + catIdx }));
       if (catChips.length) bodyKids.push(el('div', { 'class': 'st-tag-row' }, catChips));
@@ -3367,7 +3982,7 @@ html[data-reduced-motion="reduce"] .st-xs-pulse { animation: none !important; }
   function memorySection(snap) {
     var m = snap.memory;
     memCountEl.textContent = m
-      ? (m.curated + ' ' + t('curated') + ' \u00b7 ' + m.inbox + ' ' + t('inbox'))
+      ? (m.curated + ' ' + t('curated') + (m.episodes ? (' \u00b7 ' + m.episodes + ' ' + t('memEpisodesUnit')) : '') + ' \u00b7 ' + m.inbox + ' ' + t('inbox'))
       : ('0 ' + t('curated'));
     memSec.open = Boolean(openState.memory);
     if (openState.memory) {

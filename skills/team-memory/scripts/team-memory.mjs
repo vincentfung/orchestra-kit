@@ -11,6 +11,22 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  DEFAULT_DECISION_CONFIG,
+  normalizeDecisionConfig,
+} from '../../../lib/dispatch-hub/decision-adapter.mjs';
+import {
+  buildMemoryIndex,
+  searchIndexedMemory,
+} from '../../../lib/dispatch-hub/memory-index.mjs';
+import {
+  DEFAULT_SESSION_WINDOW_CONFIG,
+  normalizeSessionWindowConfig,
+} from '../../../lib/dispatch-hub/session-window.mjs';
+import {
+  DEFAULT_THOUGHTS_CONFIG,
+  normalizeThoughtsConfig,
+} from '../../../lib/dispatch-hub/memory-thoughts.mjs';
 
 // Hard minimum shared by every script in these skills. Recommended: 24.
 export const MIN_NODE_MAJOR = 22;
@@ -43,6 +59,9 @@ export const DEFAULT_HOOKS_CONFIG = {
   autoInit: true,
   minToolSteps: 2,
   autoPromote: { ...DEFAULT_AUTO_PROMOTE_CONFIG },
+  sessionWindow: { ...DEFAULT_SESSION_WINDOW_CONFIG },
+  thoughts: { ...DEFAULT_THOUGHTS_CONFIG },
+  decisionModel: { ...DEFAULT_DECISION_CONFIG },
 };
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -109,10 +128,23 @@ export function loadHooksConfig(env = process.env) {
         autoInit: raw.autoInit !== undefined ? Boolean(raw.autoInit) : DEFAULT_HOOKS_CONFIG.autoInit,
         minToolSteps: Number.isInteger(raw.minToolSteps) && raw.minToolSteps >= 0 ? raw.minToolSteps : DEFAULT_HOOKS_CONFIG.minToolSteps,
         autoPromote: mergeAutoPromoteConfig(raw.autoPromote),
+        sessionWindow: normalizeSessionWindowConfig(raw.sessionWindow),
+        thoughts: normalizeThoughtsConfig(raw.thoughts),
+        decisionModel: normalizeDecisionConfig(raw.decisionModel),
       },
     };
   } catch {
-    return { file, exists: false, config: { ...DEFAULT_HOOKS_CONFIG, autoPromote: { ...DEFAULT_AUTO_PROMOTE_CONFIG } } };
+    return {
+      file,
+      exists: false,
+      config: {
+        ...DEFAULT_HOOKS_CONFIG,
+        autoPromote: { ...DEFAULT_AUTO_PROMOTE_CONFIG },
+        sessionWindow: { ...DEFAULT_SESSION_WINDOW_CONFIG },
+        thoughts: { ...DEFAULT_THOUGHTS_CONFIG },
+        decisionModel: { ...DEFAULT_DECISION_CONFIG },
+      },
+    };
   }
 }
 
@@ -167,14 +199,47 @@ export function parseFrontmatter(raw) {
   const m = text.match(/^\s*---\n([\s\S]*?)\n---\n?/);
   if (!m) return { data: {}, body: text };
   const data = {};
+  let activeArrayKey = '';
   for (const line of m[1].split('\n')) {
+    const itemMatch = /^\s+-\s+(.*)$/.exec(line);
+    if (itemMatch && activeArrayKey) {
+      let item = itemMatch[1].trim();
+      if ((item.startsWith('"') && item.endsWith('"')) || (item.startsWith("'") && item.endsWith("'"))) {
+        item = item.slice(1, -1);
+      }
+      if (!Array.isArray(data[activeArrayKey])) data[activeArrayKey] = [];
+      if (item) data[activeArrayKey].push(item);
+      continue;
+    }
     const kv = line.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
-    if (!kv) continue;
+    if (!kv) {
+      activeArrayKey = '';
+      continue;
+    }
+    const key = kv[1];
     let val = kv[2].trim();
+    if (!val) {
+      data[key] = [];
+      activeArrayKey = key;
+      continue;
+    }
+    activeArrayKey = '';
+    if (val.startsWith('[') && val.endsWith(']')) {
+      try {
+        const parsed = JSON.parse(val);
+        if (Array.isArray(parsed)) {
+          data[key] = parsed.map((x) => String(x).trim()).filter(Boolean);
+          continue;
+        }
+      } catch {
+        data[key] = val.slice(1, -1).split(',').map((s) => s.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+        continue;
+      }
+    }
     if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
       val = val.slice(1, -1);
     }
-    data[kv[1]] = val;
+    data[key] = val;
   }
   return { data, body: text.slice(m[0].length) };
 }
@@ -183,8 +248,18 @@ function formatFrontmatter(fields) {
   const lines = ['---'];
   for (const [k, v] of Object.entries(fields)) {
     if (v === undefined || v === null || v === '') continue;
+    if (Array.isArray(v)) {
+      const clean = [...new Set(v.map((x) => String(x).replace(/\r?\n/g, ' ').trim()).filter(Boolean))];
+      if (!clean.length) continue;
+      lines.push(`${k}: ${JSON.stringify(clean)}`);
+      continue;
+    }
+    if (typeof v === 'boolean' || typeof v === 'number') {
+      lines.push(`${k}: ${v}`);
+      continue;
+    }
     const str = String(v).replace(/\r?\n/g, ' ').trim();
-    const quoted = /[:#"'{}[\],&*!|>%@`]|^\s|\s$/.test(str) || k === 'updatedAt'
+    const quoted = /[:#"'{}[\],&*!|>%@`]|^\s|\s$/.test(str) || k === 'updatedAt' || k === 'observedAt' || k === 'validFrom' || k === 'asOf'
       ? JSON.stringify(str)
       : str;
     lines.push(`${k}: ${quoted}`);
@@ -195,7 +270,7 @@ function formatFrontmatter(fields) {
 
 export function initMemoryStore(storeDir) {
   const created = [];
-  for (const sub of [...TYPES, 'inbox', 'archive']) {
+  for (const sub of [...TYPES, 'episodes', 'inbox', 'archive']) {
     const dir = path.join(storeDir, sub);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
@@ -305,7 +380,7 @@ export function getMemoryStatus(storeDir, env = process.env) {
   };
 }
 
-export function rebuildIndex(storeDir) {
+export function rebuildIndex(storeDir, { stateDir = null, env = process.env } = {}) {
   initMemoryStore(storeDir);
   const lines = [
     '# Memory Index',
@@ -320,6 +395,8 @@ export function rebuildIndex(storeDir) {
     for (const file of files) {
       const raw = fs.readFileSync(file, 'utf8');
       const { data } = parseFrontmatter(raw);
+      const status = String(data.status || 'active').toLowerCase();
+      if (status === 'superseded' || status === 'archived') continue;
       const base = path.basename(file);
       const title = (data.title || base.replace(/\.md$/, '')).replace(/[\[\]\r\n]/g, ' ').trim();
       const desc = (data.description || '').replace(/[\r\n]+/g, ' ').trim();
@@ -330,6 +407,16 @@ export function rebuildIndex(storeDir) {
   const text = `${lines.join('\n')}\n`;
   const indexPath = path.join(storeDir, 'MEMORY.md');
   fs.writeFileSync(indexPath, text, 'utf8');
+  const explicitState = Boolean(stateDir || env?.ORCHESTRA_KIT_HOME);
+  let isDefaultStore = false;
+  try {
+    isDefaultStore = path.resolve(storeDir) === path.resolve(resolveStoreDir(null, env));
+  } catch {
+    isDefaultStore = false;
+  }
+  if (explicitState || (!env?.SHARED_MEMORY_DIR && isDefaultStore)) {
+    try { buildMemoryIndex(storeDir, { stateDir, env, persist: true }); } catch { /* derived index is optional */ }
+  }
   const lineCount = text.split('\n').length;
   const bytes = Buffer.byteLength(text, 'utf8');
   return {
@@ -352,11 +439,35 @@ function tokenizeQuery(query) {
   return [...terms];
 }
 
-export function searchMemory(storeDir, { query, includeInbox = false, includeArchive = false, limit = 10 } = {}) {
+export function searchMemory(storeDir, {
+  query,
+  includeInbox = false,
+  includeArchive = false,
+  includeSuperseded = false,
+  limit = 10,
+  stateDir = null,
+  env = process.env,
+} = {}) {
+  // Prefer derived Okapi BM25 + Entity Alias + Recency/Confidence index for curated/superseded queries.
+  if (!includeInbox && !includeArchive && storeDir && fs.existsSync(storeDir)) {
+    try {
+      const indexed = searchIndexedMemory(storeDir, {
+        query,
+        stateDir,
+        env,
+        includeSuperseded: Boolean(includeSuperseded),
+        limit,
+      });
+      if (indexed && Array.isArray(indexed.items)) return indexed.items;
+    } catch {
+      // fall through to legacy scan
+    }
+  }
   const terms = tokenizeQuery(query);
   const roots = TYPES.map((t) => ({ scope: t, dir: path.join(storeDir, t) }));
   if (includeInbox) roots.push({ scope: 'inbox', dir: path.join(storeDir, 'inbox') });
   if (includeArchive) roots.push({ scope: 'archive', dir: path.join(storeDir, 'archive') });
+  else if (includeSuperseded) roots.push({ scope: 'superseded', dir: path.join(storeDir, 'archive', 'superseded') });
 
   const hits = [];
   for (const { scope, dir } of roots) {
@@ -436,6 +547,20 @@ export function saveMemory(storeDir, {
   role = null,
   scope = null,
   append = false,
+  status = null,
+  confidence = null,
+  authority = null,
+  validFrom = null,
+  asOf = null,
+  observedAt = null,
+  entities = null,
+  provenance = null,
+  aliases = null,
+  supersedes = null,
+  supersededBy = null,
+  revisable = null,
+  stateDir = null,
+  env = process.env,
 } = {}) {
   if (!TYPES.includes(type)) throw new UsageError(`--type must be one of: ${TYPES.join(', ')}`);
   if (!slug || !SLUG_RE.test(slug)) throw new UsageError('--slug must be lowercase kebab-case');
@@ -461,17 +586,40 @@ export function saveMemory(storeDir, {
       nextBody = `${prev.body.trim()}\n\n${nextBody}`;
     }
   }
+  const nowIso = new Date().toISOString();
+  const prevEntities = Array.isArray(prevData.entities) ? prevData.entities : [];
+  const prevProv = Array.isArray(prevData.provenance) ? prevData.provenance : [];
+  const prevAliases = Array.isArray(prevData.aliases) ? prevData.aliases : [];
+  const mergedEntities = Array.isArray(entities) ? [...new Set([...prevEntities, ...entities])] : (prevEntities.length ? prevEntities : undefined);
+  const mergedProv = Array.isArray(provenance) ? [...new Set([...prevProv, ...provenance])] : (prevProv.length ? prevProv : undefined);
+  const mergedAliases = Array.isArray(aliases) ? [...new Set([...prevAliases, ...aliases])] : (prevAliases.length ? prevAliases : undefined);
+  const confVal = Number.isFinite(Number(confidence)) && confidence !== null
+    ? Math.max(0, Math.min(1, Number(confidence)))
+    : (Number.isFinite(Number(prevData.confidence)) ? Number(prevData.confidence) : 0.9);
+
   const fm = formatFrontmatter({
     type,
     title: title.trim(),
     description: description.trim(),
-    updatedAt: new Date().toISOString(),
+    updatedAt: nowIso,
     sourceAgent: agent || prevData.sourceAgent || undefined,
     teamRole: role || prevData.teamRole || undefined,
     scope: scope || prevData.scope || undefined,
+    status: status || prevData.status || 'active',
+    confidence: Number(confVal.toFixed(2)),
+    authority: authority || prevData.authority || (agent === 'auto-promote' ? 'inferred-episode' : 'curated-manual'),
+    validFrom: validFrom || prevData.validFrom || nowIso.slice(0, 10),
+    asOf: asOf || nowIso,
+    observedAt: observedAt || prevData.observedAt || nowIso,
+    entities: mergedEntities,
+    provenance: mergedProv,
+    aliases: mergedAliases,
+    supersedes: supersedes || prevData.supersedes || undefined,
+    supersededBy: supersededBy || prevData.supersededBy || undefined,
+    revisable: revisable !== null ? Boolean(revisable) : (prevData.revisable !== undefined ? prevData.revisable : true),
   });
   fs.writeFileSync(target, `${fm}\n\n${nextBody}\n`, 'utf8');
-  const idx = rebuildIndex(storeDir);
+  const idx = rebuildIndex(storeDir, { stateDir, env });
   return {
     ok: true,
     file: target,

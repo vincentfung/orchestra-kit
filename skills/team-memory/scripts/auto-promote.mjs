@@ -5,6 +5,7 @@
 // from ~/.agents/memory/inbox/ into curated memory (user, feedback, project, reference).
 // Always respects MEMORY.md budget, secret guards, cross-process locking, and backups.
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -18,6 +19,7 @@ import {
   initMemoryStore,
   listInboxForConsolidation,
   loadHooksConfig,
+  parseFrontmatter,
   rebuildIndex,
   redactSecrets,
   resolveStateDir,
@@ -27,6 +29,9 @@ import {
 } from './team-memory.mjs';
 import { listCurated, listInbox } from '../../../lib/dispatch-hub/memory-reader.mjs';
 import { defaultSummaryRunner, detectSummaryProvider } from '../../../lib/dispatch-hub/memory-summary.mjs';
+import { createDecisionAdapter } from '../../../lib/dispatch-hub/decision-adapter.mjs';
+import { interleaveFusion, searchIndexedMemory } from '../../../lib/dispatch-hub/memory-index.mjs';
+import { archiveExpiredEpisodes, listEpisodes } from '../../../lib/dispatch-hub/session-window.mjs';
 import { safeText, sanitizeId } from '../../../lib/dispatch-hub/schema.mjs';
 import {
   hashMemoryContent,
@@ -101,12 +106,124 @@ export function releaseLock(lock) {
   }
 }
 
+export const AUTHORITY_RANK = {
+  'explicit-user': 4,
+  'verified-run': 3,
+  'curated-manual': 2,
+  'inferred-episode': 1,
+};
+
+function authorityRankOf(val) {
+  return AUTHORITY_RANK[String(val || '').toLowerCase()] || 2;
+}
+
+/**
+ * Deterministic JavaScript arbitrator enforcing authority hierarchy & ISO-8601 timestamps.
+ * Rule 1: Lower-authority candidate never silently supersedes a higher-authority curated record.
+ * Rule 2: Newer authorized candidate triggers SUPERSEDE (archives old copy to archive/superseded/).
+ * Rule 3: Older late-synced episode never overwrites newer truth -> appends history note (MERGE).
+ */
+export function arbitrateAction({ candidate, existing, nowIso = new Date().toISOString() } = {}) {
+  if (!existing) {
+    return { action: 'create', reason: 'no-existing-match' };
+  }
+  const candAuth = authorityRankOf(candidate?.authority || 'inferred-episode');
+  const existAuth = authorityRankOf(existing?.authority || 'curated-manual');
+  if (candAuth < existAuth) {
+    return {
+      action: 'conflict-review',
+      reason: `authority-blocked:${candidate?.authority || 'inferred-episode'}<${existing?.authority || 'curated-manual'}`,
+    };
+  }
+  if (candidate?.observedAt !== undefined && candidate?.observedAt !== null && String(candidate.observedAt).trim() !== '') {
+    const parsedObs = Date.parse(String(candidate.observedAt));
+    if (!Number.isFinite(parsedObs)) {
+      return { action: 'conflict-review', reason: 'invalid-observed-at' };
+    }
+  }
+  const candMs = Date.parse(String(candidate?.observedAt || candidate?.asOf || nowIso));
+  const existMs = Date.parse(String(existing?.asOf || existing?.updatedAt || '1970-01-01T00:00:00.000Z'));
+  if (Number.isFinite(candMs) && Number.isFinite(existMs) && candMs < existMs) {
+    return { action: 'merge-history', reason: 'older-evidence-appended-as-history' };
+  }
+  if (candidate?.effect === 'repeats') {
+    return { action: 'merge', reason: 'restates-existing' };
+  }
+  return { action: 'supersede', reason: 'newer-authorized-update' };
+}
+
+function archiveSupersededFile(storeDir, targetRelPath, { supersededBy = '', now = () => Date.now() } = {}) {
+  const srcFile = path.join(storeDir, targetRelPath);
+  if (!fs.existsSync(srcFile)) return '';
+  const stamp = new Date(now()).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '').replace('T', '-');
+  const base = path.basename(targetRelPath, '.md');
+  const supDir = path.join(storeDir, 'archive', 'superseded');
+  fs.mkdirSync(supDir, { recursive: true });
+  let destName = `${base}-${stamp}.md`;
+  let destFile = path.join(supDir, destName);
+  let seq = 0;
+  while (fs.existsSync(destFile)) {
+    seq += 1;
+    destName = `${base}-${stamp}-${seq}.md`;
+    destFile = path.join(supDir, destName);
+  }
+  const raw = fs.readFileSync(srcFile, 'utf8');
+  const { data, body } = parseFrontmatter(raw);
+  const header = [
+    '---',
+    `type: ${data.type || targetRelPath.split('/')[0] || 'project'}`,
+    `title: ${JSON.stringify(String(data.title || base))}`,
+    `description: ${JSON.stringify(String(data.description || ''))}`,
+    `status: superseded`,
+    `supersededBy: ${JSON.stringify(supersededBy || targetRelPath)}`,
+    `validFrom: ${JSON.stringify(String(data.validFrom || ''))}`,
+    `asOf: ${JSON.stringify(String(data.asOf || data.updatedAt || ''))}`,
+    `updatedAt: ${JSON.stringify(new Date(now()).toISOString())}`,
+    '---',
+  ].join('\n');
+  fs.writeFileSync(destFile, `${header}\n\n${body.trim()}\n`, 'utf8');
+  return `archive/superseded/${destName}`;
+}
+
+export function retrieveCandidatesForBatch(storeDir, entries = [], { stateDir = null, env = process.env, limit = 8 } = {}) {
+  const combinedText = entries.map((e) => `${e.title || e.situation || ''} ${e.preview || e.outcome || ''}`).join(' ');
+  const batchEntities = [...new Set(entries.flatMap((e) => Array.isArray(e.entities) ? e.entities : []))];
+  const project = entries.find((e) => e.project)?.project || '';
+
+  let armBm25 = [];
+  let armEntity = [];
+  let armProject = [];
+  try {
+    armBm25 = searchIndexedMemory(storeDir, { query: combinedText, stateDir, env, limit: 8 }).items;
+  } catch {
+    armBm25 = [];
+  }
+  if (batchEntities.length) {
+    try {
+      armEntity = searchIndexedMemory(storeDir, { entities: batchEntities, stateDir, env, limit: 6 }).items;
+    } catch {
+      armEntity = [];
+    }
+  }
+  if (project) {
+    try {
+      armProject = searchIndexedMemory(storeDir, { project, stateDir, env, limit: 6 }).items;
+    } catch {
+      armProject = [];
+    }
+  }
+  const fused = interleaveFusion([armBm25, armEntity, armProject], { limit });
+  if (fused.length) return fused;
+  return listCurated(storeDir).items.slice(0, limit);
+}
+
 export function loadCursor(stateDir) {
   const raw = readJsonOr(path.join(telemetryDir(stateDir), CURSOR_FILE), {});
   return {
     lastRunAtMs: Number(raw.lastRunAtMs) || 0,
     perSessionLastRunMs: raw.perSessionLastRunMs && typeof raw.perSessionLastRunMs === 'object' ? { ...raw.perSessionLastRunMs } : {},
     processedIds: raw.processedIds && typeof raw.processedIds === 'object' ? { ...raw.processedIds } : {},
+    processedEpisodeIds: raw.processedEpisodeIds && typeof raw.processedEpisodeIds === 'object' ? { ...raw.processedEpisodeIds } : {},
   };
 }
 
@@ -116,6 +233,12 @@ export function saveCursor(stateDir, cursor) {
     const trimmed = {};
     for (const k of keys.slice(-MAX_CURSOR_IDS)) trimmed[k] = cursor.processedIds[k];
     cursor.processedIds = trimmed;
+  }
+  const epKeys = Object.keys(cursor.processedEpisodeIds || {});
+  if (epKeys.length > MAX_CURSOR_IDS) {
+    const trimmedEp = {};
+    for (const k of epKeys.slice(-MAX_CURSOR_IDS)) trimmedEp[k] = cursor.processedEpisodeIds[k];
+    cursor.processedEpisodeIds = trimmedEp;
   }
   writeJsonAtomic(path.join(telemetryDir(stateDir), CURSOR_FILE), cursor);
 }
@@ -173,14 +296,20 @@ export function normalizeSlug(raw, fallbackTitle = 'note') {
   return s;
 }
 
-export function buildPromotionPrompt(entries = [], curatedItems = []) {
+export function buildPromotionPrompt(entries = [], curatedItems = [], { fullBodies = null } = {}) {
   const existing = curatedItems
-    .slice(0, 40)
-    .map((c) => `- [${c.type}] ${c.id}: ${c.title} (${c.description})`);
+    .slice(0, fullBodies ? 8 : 40)
+    .map((c) => {
+      const bodyPart = fullBodies && fullBodies[c.id] ? `\n  body: ${redactSecrets(fullBodies[c.id]).slice(0, 420)}` : '';
+      return `- [${c.type}] ${c.id}: ${c.title} (${c.description})${bodyPart}`;
+    });
 
   const inboxBlocks = entries.slice(0, 18).map((e, i) => {
-    const head = `${i + 1}. id=${e.id} | agent=${e.agent || 'unknown'} | conv=${e.conv || ''} | project=${e.project || ''}`;
-    const body = redactSecrets(`${e.title || ''}\n${e.preview || ''}`).slice(0, 320);
+    const head = `${i + 1}. id=${e.id} | agent=${e.agent || e.host || 'unknown'} | conv=${e.conv || (e.sessionId || '').slice(0, 8)} | project=${e.project || ''} | observedAt=${e.observedAt || e.ts || ''}`;
+    const rawBody = e.situation
+      ? `situation: ${e.situation}\noutcome: ${e.outcome || ''}\nlesson: ${e.lesson?.text || ''}`
+      : `${e.title || ''}\n${e.preview || ''}`;
+    const body = redactSecrets(rawBody).slice(0, 360);
     return `${head}\n${body}`;
   });
 
@@ -252,19 +381,24 @@ export function parsePromotionJson(rawText) {
 export function heuristicFallback(entries = []) {
   const candidates = [];
   for (const e of entries) {
-    const raw = `${e.title || ''} ${e.preview || ''}`.trim();
+    const raw = `${e.title || e.situation || ''} ${e.preview || e.outcome || ''} ${e.lesson?.text || ''}`.trim();
     if (!raw || containsSecret(raw)) continue;
     if (/(?:以后都|记住|必须采用|正式更名为|最终决定|never\s+edit|always\s+use)/i.test(raw)) {
+      const topicHash = createHash('sha256').update(raw, 'utf8').digest('hex').slice(0, 6);
+      const baseSlug = e.project ? `${e.project}-${topicHash}` : `pattern-${topicHash}`;
       candidates.push({
         tier: 'B',
         type: 'feedback',
-        slug: normalizeSlug(e.project || 'session-pattern', 'session-pattern'),
-        title: safeText(e.title || 'Session pattern candidate', 80),
+        slug: normalizeSlug(baseSlug, `pattern-${topicHash}`),
+        title: safeText(e.title || e.situation || 'Session pattern candidate', 80),
         description: safeText(e.project ? `Relevant to ${e.project}` : 'Cross-session preference candidate', 120),
         body: redactSecrets(raw).slice(0, 600),
         reason: 'Offline heuristic detected an explicit preference/decision marker (staged for review).',
         conflictWith: '',
         sourceIds: [e.id],
+        authority: 'inferred-episode',
+        observedAt: e.observedAt || e.ts || new Date().toISOString(),
+        entities: Array.isArray(e.entities) ? e.entities : [],
       });
     }
   }
@@ -288,10 +422,33 @@ function snapshotBackup(storeDir, targetRelPath, auditId) {
   return { backupDir, existed };
 }
 
-function promoteCandidateToCurated(storeDir, stateDir, candidate, { trigger, mode, now }) {
+function promoteCandidateToCurated(storeDir, stateDir, candidate, { trigger, mode, decisionTier = 'tier0', now }) {
   const auditId = `prom-${now()}-${Math.random().toString(36).slice(2, 6)}`;
   const targetRelPath = `${candidate.type}/${candidate.type}_${candidate.slug}.md`;
-  const existedBefore = fs.existsSync(path.join(storeDir, targetRelPath));
+  const targetFile = path.join(storeDir, targetRelPath);
+  const existedBefore = fs.existsSync(targetFile);
+  const nowIso = new Date(now()).toISOString();
+
+  let action = existedBefore ? 'update' : 'create';
+  let existingData = null;
+  let supersededArchive = '';
+
+  const effectiveAuthority = candidate.authority || (candidate.tier === 'A' ? 'verified-run' : 'inferred-episode');
+  if (existedBefore) {
+    const prevRaw = fs.readFileSync(targetFile, 'utf8');
+    existingData = parseFrontmatter(prevRaw).data || {};
+    const decision = arbitrateAction({ candidate: { ...candidate, authority: effectiveAuthority }, existing: existingData, nowIso });
+    if (decision.action === 'conflict-review') {
+      return { promoted: false, downgradeReason: decision.reason };
+    }
+    if (decision.action === 'merge-history') {
+      action = 'merge';
+    } else if (decision.action === 'merge') {
+      action = 'merge';
+    } else if (decision.action === 'supersede') {
+      action = 'supersede';
+    }
+  }
 
   const budget = checkBudget(storeDir);
   if (budget.overWarn && !existedBefore) {
@@ -299,20 +456,37 @@ function promoteCandidateToCurated(storeDir, stateDir, candidate, { trigger, mod
   }
 
   const { backupDir, existed } = snapshotBackup(storeDir, targetRelPath, auditId);
+  if (action === 'supersede' && existed) {
+    supersededArchive = archiveSupersededFile(storeDir, targetRelPath, { supersededBy: targetRelPath, now });
+  }
+
+  const nextBody = action === 'merge' && existed
+    ? `## 历史演化 (${nowIso.slice(0, 10)})\n${candidate.body}`
+    : candidate.body;
   const res = saveMemory(storeDir, {
     type: candidate.type,
     slug: candidate.slug,
     title: candidate.title,
     description: candidate.description,
-    body: candidate.body,
+    body: nextBody,
     agent: 'auto-promote',
     role: 'curator',
+    append: action === 'merge',
+    authority: effectiveAuthority,
+    confidence: candidate.confidence ?? (action === 'merge' ? 0.9 : 0.85),
+    observedAt: candidate.observedAt || nowIso,
+    entities: candidate.entities || null,
+    provenance: candidate.sourceIds || null,
+    supersedes: supersededArchive || null,
+    stateDir,
+    env: process.env,
   });
 
   const auditEntry = {
     id: auditId,
-    ts: new Date(now()).toISOString(),
-    action: existed ? 'update' : 'create',
+    ts: nowIso,
+    action: existed ? action : 'create',
+    decisionTier,
     type: candidate.type,
     slug: candidate.slug,
     relPath: res.relPath,
@@ -320,6 +494,7 @@ function promoteCandidateToCurated(storeDir, stateDir, candidate, { trigger, mod
     trigger,
     mode,
     sourceIds: candidate.sourceIds || [],
+    ...(supersededArchive ? { supersededArchive } : {}),
     backupDir,
     rolledBack: false,
   };
@@ -402,12 +577,23 @@ export async function runAutoPromote({
     const shortSid = sessionId ? sessionId.slice(0, 8).toLowerCase() : '';
 
     const inboxSummary = listInbox(sDir, { limit: 200 });
-    const unprocessedAll = inboxSummary.items.filter((it) => {
+    const unprocessedInbox = inboxSummary.items.filter((it) => {
       if (cursor.processedIds[it.id]) return false;
       const h = hashMemoryContent(`${it.title}\n${it.preview}`);
       if (promotedHashes.has(h)) return false;
       return true;
     });
+    const episodeList = listEpisodes(sDir, { limit: 200 });
+    const unprocessedEpisodes = episodeList.items
+      .filter((ep) => !cursor.processedEpisodeIds[ep.id])
+      .map((ep) => ({
+        ...ep,
+        conv: String(ep.sessionId || '').slice(0, 8),
+        agent: ep.host || 'agent',
+        title: ep.situation || ep.outcome || ep.id,
+        preview: `${ep.outcome || ''} ${ep.lesson?.text || ''}`.trim(),
+      }));
+    const unprocessedAll = [...unprocessedEpisodes, ...unprocessedInbox];
     const targetEntries = trigger === 'stop' && shortSid
       ? unprocessedAll.filter((it) => String(it.conv || '').toLowerCase() === shortSid)
       : unprocessedAll;
@@ -444,7 +630,34 @@ export async function runAutoPromote({
     }
 
     initMemoryStore(sDir);
-    const curated = listCurated(sDir).items;
+    // Stage 2: Retrieve-Before-Write using BM25 + Entity + Project/Recency with interleave_fusion (no 40-item blind spot).
+    const retrievedCurated = retrieveCandidatesForBatch(sDir, targetEntries, { stateDir: stDir, env, limit: 8 });
+    const fullBodies = {};
+    for (const c of retrievedCurated) {
+      try {
+        const raw = fs.readFileSync(path.join(sDir, c.relPath || c.id), 'utf8');
+        fullBodies[c.id] = parseFrontmatter(raw).body || '';
+      } catch {
+        // skip unreadable body
+      }
+    }
+    const decisionAdapter = createDecisionAdapter({ config: config.decisionModel, env, now });
+    let decisionTier = 'tier0';
+    if (targetEntries.length && !runner) {
+      try {
+        const tri = await decisionAdapter.decide({
+          task: 'memory-triage',
+          state: { text: targetEntries[0].title, count: targetEntries.length },
+          questions: {
+            relation: { type: 'choice', instructions: 'Batch triage', criteria: { new: 'new', restates: 'restates', changes: 'changes', chatter: 'chatter' } },
+          },
+          hotPath: false,
+        });
+        decisionTier = tri.tier || 'tier0';
+      } catch {
+        decisionTier = 'tier0';
+      }
+    }
     const prov = runner
       ? { available: true, provider: 'custom-runner' }
       : detectSummaryProvider(
@@ -456,13 +669,14 @@ export async function runAutoPromote({
     let usedProvider = 'local-heuristic';
     if (prov.available) {
       try {
-        const prompt = buildPromotionPrompt(targetEntries, curated);
+        const prompt = buildPromotionPrompt(targetEntries, retrievedCurated, { fullBodies });
         const exec = runner || ((spec, p) => defaultSummaryRunner(spec, p, { env }));
         const rawOut = await exec(prov, prompt);
         const parsed = parsePromotionJson(rawOut);
         if (parsed) {
           candidates = parsed;
           usedProvider = prov.provider;
+          if (decisionTier === 'tier0') decisionTier = 'tier1a';
         } else {
           candidates = heuristicFallback(targetEntries);
         }
@@ -506,7 +720,7 @@ export async function runAutoPromote({
           promoted.push({ relPath: `${c.type}/${c.type}_${c.slug}.md`, title: c.title, dryRun: true });
           continue;
         }
-        const outcome = promoteCandidateToCurated(sDir, stDir, c, { trigger, mode: ap.mode, now });
+        const outcome = promoteCandidateToCurated(sDir, stDir, c, { trigger, mode: ap.mode, decisionTier, now });
         if (outcome.promoted) {
           promoted.push(outcome.auditEntry);
           // Remove matching item from review queue if previously staged
@@ -527,7 +741,7 @@ export async function runAutoPromote({
         && qItem.sessionsSeen.length >= ap.patternPromoteSessions;
 
       if (autoUpgradePattern && !dryRun) {
-        const up = promoteCandidateToCurated(sDir, stDir, qItem, { trigger, mode: ap.mode, now });
+        const up = promoteCandidateToCurated(sDir, stDir, qItem, { trigger, mode: ap.mode, decisionTier, now });
         if (up.promoted) {
           promoted.push(up.auditEntry);
           const idx = queue.indexOf(qItem);
@@ -538,7 +752,10 @@ export async function runAutoPromote({
       queued.push(qItem);
     }
 
-    for (const e of targetEntries) cursor.processedIds[e.id] = curMs;
+    for (const e of targetEntries) {
+      if (String(e.id || '').startsWith('ep:')) cursor.processedEpisodeIds[e.id] = curMs;
+      else cursor.processedIds[e.id] = curMs;
+    }
     cursor.lastRunAtMs = curMs;
     if (shortSid) cursor.perSessionLastRunMs[shortSid] = curMs;
 
@@ -548,9 +765,13 @@ export async function runAutoPromote({
       }
     }
 
-    const archived = !sessionId && (trigger === 'schedule' || force)
+    const archivedInbox = !sessionId && (trigger === 'schedule' || force)
       ? archiveStaleInboxFiles(sDir, cursor, { archiveAfterHours: ap.archiveAfterHours, dryRun, now })
       : [];
+    const archivedEpisodes = !sessionId && (trigger === 'schedule' || force)
+      ? archiveExpiredEpisodes(sDir, { retentionDays: config.sessionWindow?.episodeRetentionDays || 90, dryRun, now })
+      : [];
+    const archived = [...archivedInbox, ...archivedEpisodes];
 
     if (!dryRun) {
       saveQueue(stDir, queue);
@@ -597,11 +818,34 @@ function archiveStaleInboxFiles(storeDir, cursor, { archiveAfterHours = 24, dryR
   return archived;
 }
 
+function resolveRealOrParent(targetPath) {
+  const abs = path.resolve(targetPath);
+  try {
+    return fs.realpathSync(abs);
+  } catch {
+    const parent = path.dirname(abs);
+    if (parent === abs) return abs;
+    return path.join(resolveRealOrParent(parent), path.basename(abs));
+  }
+}
+
+function assertInsideDir(rootDir, candidatePath, label) {
+  const rootReal = resolveRealOrParent(rootDir);
+  const candReal = resolveRealOrParent(candidatePath);
+  const prefix = rootReal.endsWith(path.sep) ? rootReal : `${rootReal}${path.sep}`;
+  if (!candReal.startsWith(prefix)) {
+    const err = new Error(`Unsafe rollback path outside ${label}: ${candidatePath}`);
+    err.code = 'INVALID_PATH';
+    throw err;
+  }
+  return candReal;
+}
+
 export function rollbackPromotion(storeDir, auditId, { stateDir = null, env = process.env, now = () => Date.now() } = {}) {
   const sDir = storeDir ? path.resolve(storeDir) : resolveStoreDir(null, env);
   const stDir = stateDir ? path.resolve(stateDir) : resolveStateDir(env);
   const entries = readPromotionLog(stDir, { limit: 500 });
-  const target = entries.find((e) => e.id === auditId && (e.action === 'create' || e.action === 'update'));
+  const target = entries.find((e) => e.id === auditId && ['create', 'update', 'merge', 'supersede'].includes(e.action));
   if (!target) {
     const err = new Error(`audit record not found: ${auditId}`);
     err.code = 'ENOENT';
@@ -612,18 +856,32 @@ export function rollbackPromotion(storeDir, auditId, { stateDir = null, env = pr
   if (!lock) throw new Error('memory store is locked; retry shortly');
 
   try {
-    const liveFile = path.join(sDir, target.relPath);
-    if (target.action === 'update') {
-      const backupFile = path.join(target.backupDir, path.basename(target.relPath));
+    const relNorm = String(target.relPath || '').replace(/\\/g, '/');
+    const relType = relNorm.split('/')[0] || '';
+    if (!['user', 'feedback', 'project', 'reference'].includes(relType) || relNorm.includes('..') || path.isAbsolute(relNorm)) {
+      const err = new Error(`Unsafe rollback relPath: ${relNorm}`);
+      err.code = 'INVALID_PATH';
+      throw err;
+    }
+    const liveFile = assertInsideDir(path.join(sDir, relType), path.join(sDir, relNorm), relType);
+    if (target.action === 'update' || target.action === 'merge' || target.action === 'supersede') {
+      const backupsRoot = path.join(sDir, 'archive', 'auto-backups');
+      const safeBackupDir = assertInsideDir(backupsRoot, String(target.backupDir || ''), 'archive/auto-backups');
+      const backupFile = assertInsideDir(safeBackupDir, path.join(safeBackupDir, path.basename(liveFile)), 'backup dir');
       if (!fs.existsSync(backupFile)) throw new Error(`backup file missing: ${backupFile}`);
       fs.copyFileSync(backupFile, liveFile);
+      if (target.supersededArchive) {
+        const supRoot = path.join(sDir, 'archive', 'superseded');
+        const supPath = assertInsideDir(supRoot, path.join(sDir, String(target.supersededArchive)), 'archive/superseded');
+        fs.rmSync(supPath, { force: true });
+      }
     } else if (target.action === 'create' && fs.existsSync(liveFile)) {
       const rbDir = path.join(sDir, 'archive', 'rolled-back');
       fs.mkdirSync(rbDir, { recursive: true });
-      const dest = path.join(rbDir, `${target.id}-${path.basename(target.relPath)}`);
+      const dest = assertInsideDir(rbDir, path.join(rbDir, `${path.basename(String(target.id))}-${path.basename(liveFile)}`), 'archive/rolled-back');
       fs.renameSync(liveFile, dest);
     }
-    rebuildIndex(sDir);
+    rebuildIndex(sDir, { stateDir: stDir, env });
     const rbEntry = {
       id: `rb-${target.id}`,
       ts: new Date(now()).toISOString(),
