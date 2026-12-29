@@ -110,4 +110,47 @@ describe('DeepSeekHarness (dsh) zstd v4 transcript adapter', () => {
     assert.equal(tail.poll(), 1);
     assert.deepEqual(got, ['session', 'turn/start']);
   });
+
+  test('prefers assistant/message data.model/message.model and preserves models up to 80 chars', () => {
+    const tr = new DshStepTranslator({ sessionId: 'dsh-model-override' });
+    const longModel = 'qwen-max-very-long-model-identifier-name-exceeding-sixty-chars-v2';
+    assert.ok(longModel.length > 60 && longModel.length <= 80);
+
+    tr.translate({ type: 'request/context', time: '2026-12-29T05:00:00Z', data: { model: 'deepseek-reasoner' } });
+    const evs1 = tr.translate({
+      type: 'assistant/message',
+      time: '2026-12-29T05:00:01Z',
+      data: {
+        model: 'qwen-max',
+        usage: { inputTokens: 100, cacheReadTokens: 0, outputTokens: 20 },
+        message: { content: 'ok' },
+      },
+    });
+    const u1 = evs1.find((e) => e.kind === 'usage');
+    assert.equal(u1.model, 'qwen-max');
+
+    const evs2 = tr.translate({
+      type: 'assistant/message',
+      time: '2026-12-29T05:00:02Z',
+      data: {
+        usage: { inputTokens: 50, cacheReadTokens: 0, outputTokens: 10 },
+        message: { model: longModel, content: 'ok2' },
+      },
+    });
+    const norm2 = evs2.map((e) => normalizeEvent(e)).filter(Boolean);
+    const u2 = norm2.find((e) => e.kind === 'usage');
+    assert.equal(u2.model, longModel);
+
+    // Whitespace data.model must fall back to data.message.model
+    const evs3 = tr.translate({
+      type: 'assistant/message',
+      time: '2026-12-29T05:00:03Z',
+      data: {
+        model: '   ',
+        usage: { inputTokens: 10, cacheReadTokens: 0, outputTokens: 5 },
+        message: { model: 'qwen-turbo', content: 'ok3' },
+      },
+    });
+    assert.equal(evs3.find((e) => e.kind === 'usage').model, 'qwen-turbo');
+  });
 });

@@ -358,4 +358,98 @@ describe('reducer', () => {
     assert.equal(byShort['Haiku 3.5'].mode, 'review');
     assert.equal(snap.tokens.fleet.find((f) => f.id === 'b-rv').mode, 'review');
   });
+
+  test('tracks turnSeq/runSeq, separates currentRun from history, and prevents false idle when bots run', () => {
+    const state = createState('run-scope-s1');
+    const t0 = Date.parse('2026-12-29T01:00:00Z');
+    applyEvent(state, normalizeEvent({ kind: 'session.summary', session: 'run-scope-s1', lastAsk: 'Turn 1', ts: new Date(t0).toISOString() }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'run-scope-s1', id: 'old-1', role: 'OldWorker', ts: new Date(t0 + 1000).toISOString() }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.end', session: 'run-scope-s1', id: 'old-1', ok: true, ts: new Date(t0 + 2000).toISOString() }));
+
+    applyEvent(state, normalizeEvent({ kind: 'session.summary', session: 'run-scope-s1', lastAsk: 'Turn 2', ts: new Date(t0 + 5000).toISOString() }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'run-scope-s1', id: 'cur-1', role: 'CurWorker1', childSession: 'c-1', ts: new Date(t0 + 6000).toISOString() }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'run-scope-s1', id: 'cur-2', role: 'CurWorker2', ts: new Date(t0 + 6100).toISOString() }));
+    applyEvent(state, normalizeEvent({ kind: 'session.phase', session: 'run-scope-s1', phase: 'idle', ts: new Date(t0 + 7000).toISOString() }));
+
+    const child = createState('c-1');
+    applyEvent(child, normalizeEvent({ kind: 'session.phase', session: 'c-1', phase: 'running', ts: new Date(t0 + 180_000).toISOString() }));
+
+    const snap = buildSnapshot(state, { now: t0 + 185_000, extras: { childStates: new Map([['c-1', child]]) } });
+    // Even though parent emitted idle at t0+7s, child was active at t0+180s and 2 bots are running -> phase stays 'running'!
+    assert.equal(snap.session.phase, 'running');
+    assert.equal(snap.botSummary.total, 3);
+    assert.equal(snap.botSummary.running, 2);
+    assert.equal(snap.botSummary.currentRun.seq, 2);
+    assert.equal(snap.botSummary.currentRun.total, 2);
+    assert.equal(snap.botSummary.currentRun.running, 2);
+    const byId = Object.fromEntries(snap.bots.map((b) => [b.id, b]));
+    assert.equal(byId['old-1'].isCurrentRun, false);
+    assert.equal(byId['old-1'].runSeq, 1);
+    assert.equal(byId['cur-1'].isCurrentRun, true);
+    assert.equal(byId['cur-1'].runSeq, 2);
+  });
+
+  test('v2.4.1 QA regressions: Claude date label, unnamed usage retention, per-model ctxWindow, board runSeq, waiting split', () => {
+    assert.equal(shortModelLabel('claude-sonnet-4-20250514'), 'Sonnet 4');
+    assert.equal(shortModelLabel('claude-sonnet-5-5-high'), 'Sonnet 5.5');
+
+    // Unnamed ev.model === '' usage must not be dropped when a named model exists
+    const st = createState('model-edge');
+    const t0 = Date.parse('2026-12-29T02:00:00Z');
+    applyEvent(st, normalizeEvent({ kind: 'session.start', session: 'model-edge', model: 'gpt-5.4', contextWindow: 272_000, ts: new Date(t0).toISOString() }));
+    applyEvent(st, normalizeEvent({ kind: 'usage', session: 'model-edge', model: 'gpt-5.4', input: 1000, cacheRead: 0, output: 100, ts: new Date(t0 + 100).toISOString() }));
+    // Clear model context, switch to o3 without explicit window -> must NOT bleed 272k
+    applyEvent(st, normalizeEvent({ kind: 'session.start', session: 'model-edge', model: 'o3', ts: new Date(t0 + 200).toISOString() }));
+    applyEvent(st, normalizeEvent({ kind: 'usage', session: 'model-edge', model: '', input: 500, cacheRead: 0, output: 50, ts: new Date(t0 + 300).toISOString() }));
+    const snapEdge = buildSnapshot(st, { now: t0 + 1000 });
+    assert.equal(snapEdge.tokens.context.max, 200_000);
+    const modelsTotal = snapEdge.tokens.models.reduce((n, m) => n + m.tokens, 0);
+    assert.equal(modelsTotal, snapEdge.tokens.breakdown.total);
+    assert.equal(modelsTotal, 1650);
+
+    // Pure unnamed usage with no session.model still accounted under 'unknown'
+    const stAnon = createState('anon-usage');
+    applyEvent(stAnon, normalizeEvent({ kind: 'usage', session: 'anon-usage', model: '', input: 200, cacheRead: 0, output: 50, ts: new Date(t0).toISOString() }));
+    const snapAnon = buildSnapshot(stAnon, { now: t0 + 500 });
+    assert.equal(snapAnon.tokens.models.reduce((n, m) => n + m.tokens, 0), 250);
+
+    // Synthetic board-* bots inherit turnSeq so completed board tasks stay in currentRun
+    const stBoard = createState('board-turn');
+    applyEvent(stBoard, normalizeEvent({ kind: 'session.summary', session: 'board-turn', lastAsk: 'Turn 1', ts: new Date(t0).toISOString() }));
+    applyEvent(stBoard, normalizeEvent({ kind: 'session.summary', session: 'board-turn', lastAsk: 'Turn 2', ts: new Date(t0 + 100).toISOString() }));
+    applyEvent(stBoard, normalizeEvent({
+      kind: 'board.snapshot',
+      session: 'board-turn',
+      tasks: [{ id: 'T1', title: 'Audit', owner: 'Reviewer', role: 'reviewer', status: 'done' }],
+      ts: new Date(t0 + 200).toISOString(),
+    }));
+    const snapBoard = buildSnapshot(stBoard, { now: t0 + 1000 });
+    assert.equal(snapBoard.bots.length, 1);
+    assert.equal(snapBoard.bots[0].id, 'board-T1');
+    assert.equal(snapBoard.bots[0].isCurrentRun, true);
+
+    // botSummary.running excludes waitingUser while botSummary.waiting counts it
+    const stWait = createState('wait-split');
+    applyEvent(stWait, normalizeEvent({ kind: 'bot.start', session: 'wait-split', id: 'b-run', role: 'W1', ts: new Date(t0).toISOString() }));
+    applyEvent(stWait, normalizeEvent({ kind: 'bot.start', session: 'wait-split', id: 'b-wait', role: 'W2', ts: new Date(t0 + 50).toISOString() }));
+    applyEvent(stWait, normalizeEvent({
+      kind: 'board.snapshot',
+      session: 'wait-split',
+      tasks: [{ id: 'TW', title: 'Confirm', owner: 'W2', role: 'worker', status: 'blocked' }],
+      ts: new Date(t0 + 100).toISOString(),
+    }));
+    const snapWait = buildSnapshot(stWait, { now: t0 + 500 });
+    assert.equal(snapWait.botSummary.running, 1);
+    assert.equal(snapWait.botSummary.waiting, 1);
+    assert.equal(snapWait.session.phase, 'running');
+
+    // Empty initial model -> task_started(272k) -> named model (gpt-5.4) must preserve 272k window
+    const stInherit = createState('inherit-ctx');
+    applyEvent(stInherit, normalizeEvent({ kind: 'session.start', session: 'inherit-ctx', model: '', ts: new Date(t0).toISOString() }));
+    applyEvent(stInherit, normalizeEvent({ kind: 'session.start', session: 'inherit-ctx', contextWindow: 272_000, ts: new Date(t0 + 100).toISOString() }));
+    applyEvent(stInherit, normalizeEvent({ kind: 'session.start', session: 'inherit-ctx', model: 'gpt-5.4', ts: new Date(t0 + 200).toISOString() }));
+    const snapInherit = buildSnapshot(stInherit, { now: t0 + 500 });
+    assert.equal(snapInherit.tokens.context.max, 272_000);
+    assert.equal(stInherit.session.contextWindows['gpt-5.4'], 272_000);
+  });
 });

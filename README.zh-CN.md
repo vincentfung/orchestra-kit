@@ -1,6 +1,6 @@
 # Orchestra Kit (Universal Edition) (`orchestra-kit`)
 
-[English](README.md) · **简体中文** · `v2.4.0` · Node.js 22+ · [开源许可](LICENSE) · [商业双授权](COMMERCIAL-LICENSE.md) · [多宿主维护 SOP](CONTRIBUTING.md)
+[English](README.md) · **简体中文** · `v2.4.1` · Node.js 22+ · [开源许可](LICENSE) · [商业双授权](COMMERCIAL-LICENSE.md) · [多宿主维护 SOP](CONTRIBUTING.md)
 
 **给 Antigravity / Codex / Zcode / DeepSeekHarness 组一支 AI 交响乐团。** 主会话当指挥，把需求拆成能单独验收的任务，为每项任务匹配技能，再让多个 Agent 分头执行。你可以在宿主隔离的 **Orchestra Dispatch** 面板里实时看到谁在改代码、哪条命令失败了、哪些项目约定能留给下次使用。
 

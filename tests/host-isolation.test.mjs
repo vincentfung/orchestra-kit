@@ -275,4 +275,203 @@ describe('strict per-host panel isolation & multi-host concurrency', () => {
     assert.equal(snap.botSummary.toolCount, 1);
     assert.ok(snap.tools.recent.some((t) => t.name === 'shell' && t.bot === 'Lovelace'));
   });
+
+  test('hub.list exposes activeBots, keeps phase running, and bubbles child activity ahead of idle sessions', () => {
+    const root = path.join(tmp, 'bubble-host');
+    const env = { ORCHESTRA_KIT_HOME: path.join(root, 'home') };
+    const home = env.ORCHESTRA_KIT_HOME;
+    const appDir = path.join(root, 'agy');
+    const memDir = path.join(root, 'mem');
+    const pLogs = path.join(appDir, 'brain', 'sess-parent', '.system_generated', 'logs');
+    const cLogs = path.join(appDir, 'brain', 'sess-child', '.system_generated', 'logs');
+    fs.mkdirSync(pLogs, { recursive: true });
+    fs.mkdirSync(cLogs, { recursive: true });
+
+    fs.writeFileSync(path.join(pLogs, 'transcript.jsonl'), [
+      JSON.stringify({ step_index: 1, type: 'USER_INPUT', source: 'USER_EXPLICIT', created_at: '2026-12-29T01:00:00Z', content: '<USER_REQUEST>Run QA bots</USER_REQUEST>' }),
+      JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', created_at: '2026-12-29T01:00:01Z', tool_calls: [{ name: 'invoke_subagent', args: { Role: 'QA Bot', TypeName: 'research', Prompt: 'test' } }] }),
+      JSON.stringify({ step_index: 3, type: 'GENERIC', created_at: '2026-12-29T01:00:02Z', content: 'Launched 11111111-2222-3333-4444-555555555555' }),
+      JSON.stringify({ step_index: 4, type: 'PLANNER_RESPONSE', created_at: '2026-12-29T01:00:03Z', tool_calls: [] }),
+    ].join('\n') + '\n');
+    const realChildDir = path.join(appDir, 'brain', '11111111-2222-3333-4444-555555555555', '.system_generated', 'logs');
+    fs.mkdirSync(realChildDir, { recursive: true });
+    fs.writeFileSync(path.join(realChildDir, 'transcript.jsonl'), JSON.stringify({
+      step_index: 1, type: 'USER_INPUT', created_at: '2026-12-29T01:05:00Z', content: 'child running',
+    }) + '\n');
+
+    emitEvent({ session: 'sess-other', host: 'antigravity', kind: 'session.start', title: 'Idle newer other', ts: '2026-12-29T01:02:00Z' }, { env, hostScope: 'antigravity' });
+    emitEvent({ session: 'sess-other', host: 'antigravity', kind: 'session.phase', phase: 'idle', ts: '2026-12-29T01:02:01Z' }, { env, hostScope: 'antigravity' });
+
+    const hub = createHub({
+      env,
+      home,
+      appDir,
+      memoryDir: memDir,
+      hostScope: 'antigravity',
+      now: () => Date.parse('2026-12-29T01:06:00Z'),
+    });
+    const list = hub.list();
+    assert.equal(list[0].id, 'sess-parent');
+    assert.equal(list[0].activeBots, 1);
+    assert.equal(list[0].phase, 'running');
+    assert.equal(list[1].id, 'sess-other');
+    assert.equal(list[1].activeBots, 0);
+  });
+
+  test('hub aggregates Zcode sess_subagent_ child rollout into parent session and hides child from list', () => {
+    const root = path.join(tmp, 'zcode-child-agg');
+    const env = { ORCHESTRA_KIT_HOME: path.join(root, 'home') };
+    const zcodeDir = path.join(root, 'zcode-rollout');
+    fs.mkdirSync(zcodeDir, { recursive: true });
+    const nowIso = '2026-12-29T06:00:00.000Z';
+    fs.writeFileSync(path.join(zcodeDir, 'model-io-sess_parent_01.jsonl'), JSON.stringify({
+      type: 'model_io',
+      sessionId: 'sess_parent_01',
+      startedAt: nowIso,
+      completedAt: nowIso,
+      request: { messages: [{ role: 'user', content: 'Parent task' }] },
+      response: { finishReason: 'stop', modelId: 'glm-4.7', usage: { inputTokens: 100, cacheReadTokens: 0, outputTokens: 20 } },
+    }) + '\n');
+    fs.writeFileSync(path.join(zcodeDir, 'model-io-sess_subagent_c1.jsonl'), JSON.stringify({
+      type: 'model_io',
+      sessionId: 'sess_subagent_c1',
+      parentSessionId: 'sess_parent_01',
+      agentName: 'AuditChild',
+      subagentType: 'reviewer',
+      startedAt: nowIso,
+      completedAt: nowIso,
+      request: { messages: [{ role: 'user', content: 'Child audit' }] },
+      response: { finishReason: 'stop', modelId: 'glm-4.7', usage: { inputTokens: 300, cacheReadTokens: 0, outputTokens: 50 } },
+    }) + '\n');
+
+    const hub = createHub({
+      env,
+      home: env.ORCHESTRA_KIT_HOME,
+      zcodeDir,
+      memoryDir: path.join(root, 'no-mem'),
+      hostScope: 'zcode',
+      now: () => Date.parse('2026-12-29T06:00:10.000Z'),
+    });
+    const list = hub.list();
+    assert.deepEqual(list.map((s) => s.id), ['sess_parent_01']);
+    const snap = hub.snapshot('sess_parent_01');
+    assert.equal(snap.bots.length, 1);
+    assert.equal(snap.bots[0].role, 'AuditChild');
+    assert.equal(snap.bots[0].totalTokens, 350);
+  });
+
+  test('hub follows Codex desktop-last-route-v1 focus immediately without waiting for discoverEveryMs', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const root = path.join(tmp, 'codex-focus-hub');
+    const env = { ORCHESTRA_KIT_HOME: path.join(root, 'home') };
+    const codexHome = path.join(root, 'codex');
+    const codexDir = path.join(codexHome, 'sessions');
+    fs.mkdirSync(codexDir, { recursive: true });
+
+    const idA = '019e201e-4b3a-7443-b36f-5ed1d25ba0d6';
+    const idB = '01a2c0e0-49e0-7460-9b1a-8f749af27959';
+    const fA = path.join(codexDir, `rollout-a-${idA}.jsonl`);
+    const fB = path.join(codexDir, `rollout-b-${idB}.jsonl`);
+    fs.writeFileSync(fA, [
+      JSON.stringify({ timestamp: '2026-12-29T08:20:00Z', type: 'session_meta', payload: { id: idA, cwd: '/proj-a' } }),
+      JSON.stringify({ timestamp: '2026-12-29T08:20:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: 'Newer Thread A' } }),
+    ].join('\n') + '\n');
+    fs.writeFileSync(fB, [
+      JSON.stringify({ timestamp: '2026-12-29T08:00:00Z', type: 'session_meta', payload: { id: idB, cwd: '/proj-b' } }),
+      JSON.stringify({ timestamp: '2026-12-29T08:00:01Z', type: 'response_item', payload: { type: 'message', role: 'user', content: 'Older Thread B' } }),
+    ].join('\n') + '\n');
+
+    const gsDb = path.join(codexHome, '.codex-global-state.sqlite');
+    const db = new DatabaseSync(gsDb);
+    db.exec('CREATE TABLE settings (scope TEXT, key TEXT, value TEXT);');
+    db.prepare('INSERT INTO settings (scope, key, value) VALUES (?, ?, ?)').run(
+      'global',
+      'desktop-last-route-v1',
+      JSON.stringify({ route: `/local/${idB}` }),
+    );
+    db.close();
+
+    let clock = Date.parse('2026-12-29T08:21:00Z');
+    const hub = createHub({
+      env,
+      home: env.ORCHESTRA_KIT_HOME,
+      codexDir,
+      memoryDir: path.join(root, 'no-mem'),
+      hostScope: 'codex',
+      discoverEveryMs: 60_000,
+      now: () => clock,
+    });
+
+    const snap1 = hub.snapshot('');
+    assert.equal(snap1.session.id, idB);
+    assert.equal(snap1.focusedSessionId, idB);
+    assert.equal(hub.list().find((s) => s.id === idB).focused, true);
+
+    // Switch sidebar focus to A without advancing clock past discoverEveryMs
+    const db2 = new DatabaseSync(gsDb);
+    db2.prepare('UPDATE settings SET value = ? WHERE key = ?').run(
+      JSON.stringify({ route: `/local/${idA}` }),
+      'desktop-last-route-v1',
+    );
+    db2.close();
+    const bump = new Date(Date.now() + 2000);
+    fs.utimesSync(gsDb, bump, bump);
+    clock += 500;
+
+    const snap2 = hub.snapshot('');
+    assert.equal(snap2.session.id, idA);
+    assert.equal(snap2.focusedSessionId, idA);
+  });
+
+  test('hub loads Antigravity explicit older conversation on demand and follows Zcode/DSH active-sessions hints', () => {
+    const root = path.join(tmp, 'multi-focus-hub');
+    const env = { ORCHESTRA_KIT_HOME: path.join(root, 'home') };
+    const home = env.ORCHESTRA_KIT_HOME;
+    const appDir = path.join(root, 'agy');
+    const oldId = '22222222-3333-4444-5555-666666666666';
+    const newId = '77777777-8888-9999-aaaa-bbbbbbbbbbbb';
+    for (const [id, ask, mtime] of [
+      [oldId, 'Older AGY session', 1000],
+      [newId, 'Newer AGY session', 5000],
+    ]) {
+      const logDir = path.join(appDir, 'brain', id, '.system_generated', 'logs');
+      fs.mkdirSync(logDir, { recursive: true });
+      const f = path.join(logDir, 'transcript.jsonl');
+      fs.writeFileSync(f, JSON.stringify({
+        step_index: 1, type: 'USER_INPUT', source: 'USER_EXPLICIT', created_at: '2026-12-29T06:00:00Z', content: `<USER_REQUEST>${ask}</USER_REQUEST>`,
+      }) + '\n');
+      fs.utimesSync(f, new Date(mtime), new Date(mtime));
+    }
+    const agyHub = createHub({
+      env, home, appDir, memoryDir: path.join(root, 'no-mem'), hostScope: 'antigravity', maxSessions: 1,
+      now: () => Date.parse('2026-12-29T06:01:00Z'),
+    });
+    assert.equal(agyHub.snapshot(oldId).session.id, oldId);
+    assert.equal(agyHub.snapshot(oldId).session.title, 'Older AGY session');
+
+    // Zcode active-sessions-zcode.json hint
+    const zcodeDir = path.join(root, 'zcode-rollout');
+    fs.mkdirSync(zcodeDir, { recursive: true });
+    const nowMs = Date.parse('2026-12-29T06:01:00Z');
+    const nowIso = new Date(nowMs - 5000).toISOString();
+    fs.writeFileSync(path.join(zcodeDir, 'model-io-sess_z_old.jsonl'), JSON.stringify({
+      sessionId: 'sess_z_old', startedAt: nowIso, completedAt: nowIso,
+      request: { messages: [{ role: 'user', content: 'Old Zcode' }] }, response: { finishReason: 'stop' },
+    }) + '\n');
+    const fZNew = path.join(zcodeDir, 'model-io-sess_z_new.jsonl');
+    fs.writeFileSync(fZNew, JSON.stringify({
+      sessionId: 'sess_z_new', startedAt: nowIso, completedAt: nowIso,
+      request: { messages: [{ role: 'user', content: 'New Zcode' }] }, response: { finishReason: 'stop' },
+    }) + '\n');
+    fs.utimesSync(fZNew, new Date(nowMs), new Date(nowMs));
+    fs.mkdirSync(path.join(home, 'telemetry'), { recursive: true });
+    fs.writeFileSync(path.join(home, 'telemetry', 'active-sessions-zcode.json'), JSON.stringify({
+      latest: { session: 'sess_z_old', ts: nowMs - 1000 },
+    }));
+    const zHub = createHub({
+      env, home, zcodeDir, memoryDir: path.join(root, 'no-mem'), hostScope: 'zcode', now: () => nowMs,
+    });
+    assert.equal(zHub.snapshot('').session.id, 'sess_z_old');
+    assert.equal(zHub.snapshot('').focusedSessionId, 'sess_z_old');
+  });
 });

@@ -7,8 +7,10 @@ import {
   codexTranscriptPath,
   CodexStepTranslator,
   listCodexTranscripts,
+  readCodexFocusedSession,
   readCodexSessionMeta,
   resolveActiveCodexSession,
+  resolveCodexTranscriptFile,
 } from '../lib/adapters/transcripts/codex.mjs';
 import { applyEvent, buildSnapshot, createState } from '../lib/dispatch-hub/reducer.mjs';
 import { normalizeEvent } from '../lib/dispatch-hub/schema.mjs';
@@ -731,5 +733,86 @@ describe('codex transcript adapter', () => {
     });
     assert.equal(ev4.length, 1);
     assert.equal(ev4[0].windows[0].resetsAt, null);
+  });
+
+  test('does not leak model_provider as model and forwards spawn_agent args.model', () => {
+    const tr = new CodexStepTranslator({ sessionId: 'sess-provider' });
+    const metaEvs = tr.translate({
+      timestamp: '2026-12-29T05:00:00Z',
+      type: 'session_meta',
+      payload: { id: 'sess-provider', cwd: '/repo', model_provider: 'openai' },
+    });
+    const startEv = metaEvs.find((e) => e.kind === 'session.start');
+    assert.ok(startEv);
+    assert.equal(startEv.model, '');
+
+    const spawnEvs = tr.translate({
+      timestamp: '2026-12-29T05:00:01Z',
+      type: 'response_item',
+      payload: {
+        type: 'function_call',
+        name: 'spawn_agent',
+        call_id: 'sp-1',
+        arguments: JSON.stringify({ nickname: 'Scout', agent_type: 'worker', model: 'gpt-5-mini', message: 'Check files' }),
+      },
+    });
+    const botStart = spawnEvs.find((e) => e.kind === 'bot.start');
+    assert.ok(botStart);
+    assert.equal(botStart.model, 'gpt-5-mini');
+  });
+
+  test('readCodexFocusedSession reads desktop-last-route-v1 with cache invalidation and resolveCodexTranscriptFile uses state_5.sqlite fast path', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const root = makeTempDir('codex-focus-');
+    try {
+      const sessionsDir = path.join(root, 'sessions');
+      fs.mkdirSync(sessionsDir, { recursive: true });
+      const gsDb = path.join(root, '.codex-global-state.sqlite');
+      const idA = '019e201e-4b3a-7443-b36f-5ed1d25ba0d6';
+      const idB = '01a2c0e0-49e0-7460-9b1a-8f749af27959';
+
+      const db = new DatabaseSync(gsDb);
+      db.exec('CREATE TABLE settings (scope TEXT, key TEXT, value TEXT);');
+      db.prepare('INSERT INTO settings (scope, key, value) VALUES (?, ?, ?)').run(
+        'global',
+        'desktop-last-route-v1',
+        JSON.stringify({ route: `/local/${idA}` }),
+      );
+      db.close();
+      assert.equal(readCodexFocusedSession(sessionsDir), idA);
+
+      // Mutate route + bump mtime so stat fingerprint invalidates cleanly
+      const db2 = new DatabaseSync(gsDb);
+      db2.prepare('UPDATE settings SET value = ? WHERE key = ?').run(
+        JSON.stringify({ route: `/local/${idB}` }),
+        'desktop-last-route-v1',
+      );
+      db2.close();
+      const bump = new Date(Date.now() + 2000);
+      fs.utimesSync(gsDb, bump, bump);
+      assert.equal(readCodexFocusedSession(sessionsDir), idB);
+
+      // Non-thread route returns ''
+      const db3 = new DatabaseSync(gsDb);
+      db3.prepare('UPDATE settings SET value = ? WHERE key = ?').run(
+        JSON.stringify({ route: '/home' }),
+        'desktop-last-route-v1',
+      );
+      db3.close();
+      const bump2 = new Date(Date.now() + 4000);
+      fs.utimesSync(gsDb, bump2, bump2);
+      assert.equal(readCodexFocusedSession(sessionsDir), '');
+
+      // Fast path via state_5.sqlite strips Windows \\?\ prefix
+      const rolloutFile = path.join(sessionsDir, `rollout-2026-12-29-${idB}.jsonl`);
+      fs.writeFileSync(rolloutFile, '{"type":"session_meta","payload":{"id":"' + idB + '"}}\n');
+      const s5Db = new DatabaseSync(path.join(root, 'state_5.sqlite'));
+      s5Db.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT);');
+      s5Db.prepare('INSERT INTO threads (id, rollout_path) VALUES (?, ?)').run(idB, `\\\\?\\${rolloutFile}`);
+      s5Db.close();
+      assert.equal(resolveCodexTranscriptFile(sessionsDir, idB), rolloutFile);
+    } finally {
+      removeDir(root);
+    }
   });
 });

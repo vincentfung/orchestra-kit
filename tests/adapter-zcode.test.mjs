@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   listZcodeTranscripts,
+  readZcodeSessionMeta,
   resolveActiveZcodeSession,
+  resolveZcodeTranscriptFile,
   zcodeRolloutDir,
   ZcodeStepTranslator,
   zcodeTranscriptPath,
@@ -340,6 +342,51 @@ describe('zcode rollout adapter', () => {
         byCwd: { [normA]: { session: 'sess_hook-override', ts: now } },
       }));
       assert.equal(resolveActiveZcodeSession({ env, projectDir: projA }), 'sess_hook-override');
+    } finally {
+      removeDir(root);
+    }
+  });
+
+  test('readZcodeSessionMeta and resolveZcodeTranscriptFile identify subagents with parent links', () => {
+    const dir = makeTempDir('zcode-meta-');
+    try {
+      const fSub = path.join(dir, 'model-io-sess_subagent_child1.jsonl');
+      fs.writeFileSync(fSub, JSON.stringify({
+        sessionId: 'sess_subagent_child1',
+        parentSessionId: 'sess_parent_001',
+        agentName: 'CodeAudit',
+        subagentType: 'reviewer',
+      }) + '\n');
+      assert.equal(resolveZcodeTranscriptFile(dir, 'sess_subagent_child1'), fSub);
+      assert.equal(resolveZcodeTranscriptFile(dir, 'sess_missing'), '');
+      const meta = readZcodeSessionMeta(fSub);
+      assert.equal(meta.isSubagent, true);
+      assert.equal(meta.parentThreadId, 'sess_parent_001');
+      assert.equal(meta.agentNickname, 'CodeAudit');
+      assert.equal(meta.agentRole, 'reviewer');
+    } finally {
+      removeDir(dir);
+    }
+  });
+
+  test('readZcodeSessionMeta falls back to cli/db/db.sqlite session.parent_id when JSONL omits parentSessionId', async () => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const root = makeTempDir('zcode-db-fb-');
+    try {
+      const rolloutDir = path.join(root, 'rollout');
+      const dbDir = path.join(root, 'db');
+      fs.mkdirSync(rolloutDir, { recursive: true });
+      fs.mkdirSync(dbDir, { recursive: true });
+      const childFile = path.join(rolloutDir, 'model-io-sess_custom_child_1.jsonl');
+      fs.writeFileSync(childFile, JSON.stringify({ sessionId: 'sess_custom_child_1', request: { messages: [] } }) + '\n');
+      const db = new DatabaseSync(path.join(dbDir, 'db.sqlite'));
+      db.exec('CREATE TABLE session (id TEXT PRIMARY KEY, parent_id TEXT);');
+      db.prepare('INSERT INTO session (id, parent_id) VALUES (?, ?)').run('sess_custom_child_1', 'sess_parent_db_01');
+      db.close();
+
+      const meta = readZcodeSessionMeta(childFile);
+      assert.equal(meta.isSubagent, true);
+      assert.equal(meta.parentThreadId, 'sess_parent_db_01');
     } finally {
       removeDir(root);
     }

@@ -26,6 +26,12 @@ test('resolveModelPrice matches major model families and falls back cleanly', ()
   assert.equal(resolveModelPrice('claude-sonnet-4').input, 3.0);
   assert.equal(resolveModelPrice('claude-haiku-3.5').input, 0.80);
   assert.equal(resolveModelPrice('gpt-5.2-codex').input, 1.25);
+  assert.equal(resolveModelPrice('gpt-5-mini').input, 0.25);
+  assert.equal(resolveModelPrice('gpt-5-nano').input, 0.25);
+  assert.equal(resolveModelPrice('o3').input, 2.00);
+  assert.equal(resolveModelPrice('o3-mini').input, 0.15);
+  assert.equal(resolveModelPrice('qwen-max').input, 1.60);
+  assert.equal(resolveModelPrice('qwen-plus').input, 0.40);
   assert.equal(resolveModelPrice('deepseek-r1').input, 0.55);
   assert.equal(resolveModelPrice('deepseek-chat').input, 0.27);
   assert.equal(resolveModelPrice('glm-4.5').input, 0.50);

@@ -73,10 +73,25 @@ function buildCordisIndexMjs() {
 // Zero-dependency Cordis ESM plugin for DeepSeekHarness (dsh).
 import { createMcpHandler, SERVER_INFO } from './lib/mcp/server.mjs';
 import { emitEvent } from './lib/dispatch-hub/store.mjs';
+import { sanitizeId } from './lib/dispatch-hub/schema.mjs';
+import { recordHostActiveSession } from './lib/adapters/hook-bridge.mjs';
 import { ensureHostPanel } from './scripts/panel.mjs';
 
 export const name = 'orchestra-kit';
 export const inject = ['tools'];
+
+function extractSessionId(ev, ctxObj) {
+  const raw = ev?.sessionId
+    || ev?.session?.id
+    || ev?.threadId
+    || ev?.context?.sessionId
+    || ctxObj?.sessionId
+    || ctxObj?.session?.id
+    || '';
+  if (typeof raw !== 'string' || !raw.trim()) return '';
+  const cleaned = raw.trim().replace(/^session-([0-9a-f-]{32,})$/i, '$1');
+  return sanitizeId(cleaned, '');
+}
 
 function safeEmit(event, hostScope) {
   try {
@@ -106,9 +121,19 @@ export function apply(ctx, config = {}) {
   const hostScope = typeof config?.hostScope === 'string' && config.hostScope.trim()
     ? config.hostScope.trim().toLowerCase()
     : 'dsh';
+  let activeSession = extractSessionId(null, ctx);
+  const trackSession = (ev) => {
+    const sid = extractSessionId(ev, ctx);
+    if (sid && sid !== 'default') {
+      activeSession = sid;
+      recordHostActiveSession(hostScope, sid, ev?.cwd || process.cwd(), process.env);
+    }
+    return activeSession;
+  };
+  const withSess = (obj) => (activeSession ? { ...obj, session: activeSession } : obj);
 
   safeEmit(
-    { kind: 'session.start', host: hostScope, title: 'DeepSeek Harness Session' },
+    withSess({ kind: 'session.start', host: hostScope, title: 'DeepSeek Harness Session' }),
     hostScope,
   );
 
@@ -154,16 +179,19 @@ export function apply(ctx, config = {}) {
       }
     };
 
-    safeOn('agent/pre-step', () => {
+    safeOn('agent/pre-step', (ev) => {
+      trackSession(ev);
       triggerDshPanel();
-      safeEmit({ kind: 'session.phase', host: hostScope, phase: 'running' }, hostScope);
+      safeEmit(withSess({ kind: 'session.phase', host: hostScope, phase: 'running' }), hostScope);
     });
-    safeOn('agent/turn-stopping', () => {
-      safeEmit({ kind: 'session.phase', host: hostScope, phase: 'idle' }, hostScope);
+    safeOn('agent/turn-stopping', (ev) => {
+      trackSession(ev);
+      safeEmit(withSess({ kind: 'session.phase', host: hostScope, phase: 'idle' }), hostScope);
     });
     safeOn('tools/pre-execute', (ev) => {
+      trackSession(ev);
       const name = ev?.name || ev?.toolName || 'tool';
-      safeEmit({ kind: 'tool.start', host: hostScope, id: \`hook_\${++seq}\`, name, summary: String(name) }, hostScope);
+      safeEmit(withSess({ kind: 'tool.start', host: hostScope, id: \`hook_\${++seq}\`, name, summary: String(name) }), hostScope);
     });
     safeOn('dispose', () => {
       disposed = true;
@@ -205,18 +233,22 @@ export function apply(ctx, config = {}) {
         description: t.description,
         parameters: t.inputSchema?.properties || {},
         output: { schema: { type: 'object', additionalProperties: true } },
-        async execute(args = {}) {
+        async execute(args = {}, meta = null) {
+          trackSession(meta);
           triggerDshPanel();
           const callId = \`dsh_\${++seq}_\${Date.now()}\`;
           const t0 = Date.now();
+          const callArgs = args && typeof args === 'object'
+            ? ((activeSession && !args.session) ? { ...args, session: activeSession } : args)
+            : (activeSession ? { session: activeSession } : {});
           safeEmit(
-            {
+            withSess({
               kind: 'tool.start',
               host: hostScope,
               id: callId,
               name: t.name,
-              summary: typeof args?.action === 'string' ? args.action : t.name,
-            },
+              summary: typeof callArgs?.action === 'string' ? callArgs.action : t.name,
+            }),
             hostScope,
           );
           let ok = true;
@@ -227,7 +259,7 @@ export function apply(ctx, config = {}) {
               method: 'tools/call',
               params: {
                 name: t.name,
-                arguments: args && typeof args === 'object' ? args : {},
+                arguments: callArgs,
               },
             });
             if (res?.error || res?.result?.isError) ok = false;
@@ -237,13 +269,13 @@ export function apply(ctx, config = {}) {
             return { ok: false, error: err?.message || String(err) };
           } finally {
             safeEmit(
-              {
+              withSess({
                 kind: 'tool.end',
                 host: hostScope,
                 id: callId,
                 ok,
                 ms: Date.now() - t0,
-              },
+              }),
               hostScope,
             );
           }

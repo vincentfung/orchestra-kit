@@ -530,12 +530,67 @@ describe('dispatch hub HTTP and SSE server', () => {
       assert.ok(html.includes('--st-mode-exec: #115e59'));
       assert.ok(html.includes('--st-mode-plan: #a5b4fc'));
       assert.ok(html.includes('aria-pressed'));
+      assert.ok(html.includes('st-xs-alert'));
+      assert.ok(html.includes('st-bot-scope-seg'));
+      assert.ok(html.includes('st-inb-bar-l1'));
+      assert.ok(html.includes('st-inb-card'));
+      assert.match(html, /\.st-inb-date\s*\{[^}]*white-space:\s*nowrap/);
+      assert.ok(html.includes('legendToolsProg'));
+      assert.ok(html.includes('legendInbox'));
+      assert.ok(html.includes('legBotHist'));
+      assert.ok(html.includes('legTokFree'));
+      assert.ok(html.includes('st-inb-card-btn'));
+      assert.ok(html.includes('--st-tint-accent-fg'));
+      assert.ok(html.includes('st-cap-right'));
+      assert.ok(html.includes('sessionAutoFollow'));
+      assert.ok(html.includes('window.sidecar.conversationId'));
+      assert.ok(html.includes('__ANTIGRAVITY_SIDECAR_CONFIG__'));
+      assert.ok(html.includes("params.get('conversationId')"));
+      const scrollIdx = html.indexOf('var prevInbScroll =');
+      const fragIdx = html.indexOf('var frag = document.createDocumentFragment();');
+      assert.ok(scrollIdx > 0 && fragIdx > scrollIdx, 'prevInbScroll must be read before frag assembly');
 
       const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
       assert.ok(scripts.length >= 1);
       new vm.Script(scripts[scripts.length - 1][1]);
     } finally {
       await panel.close();
+    }
+  });
+
+  test('hub.list() suppresses stale running bots and reports phase stale after staleAfterMs', () => {
+    const tmpRoot = makeTempDir('ok-hub-stale-');
+    try {
+      const env = { ORCHESTRA_KIT_HOME: path.join(tmpRoot, 'kit') };
+      const evDir = path.join(env.ORCHESTRA_KIT_HOME, 'telemetry', 'events', 'codex');
+      fs.mkdirSync(evDir, { recursive: true });
+      const t0 = Date.parse('2026-12-29T01:00:00Z');
+      fs.writeFileSync(path.join(evDir, 's-stale.ndjson'), [
+        JSON.stringify({ v: 1, ts: new Date(t0).toISOString(), session: 's-stale', host: 'codex', kind: 'session.start', title: 'Stale Run' }),
+        JSON.stringify({ v: 1, ts: new Date(t0 + 1000).toISOString(), session: 's-stale', host: 'codex', kind: 'bot.start', id: 'b1', role: 'W' }),
+      ].join('\n') + '\n', 'utf8');
+
+      let clock = t0 + 10_000;
+      const hub = createHub({
+        env,
+        home: env.ORCHESTRA_KIT_HOME,
+        hostScope: 'codex',
+        memoryDir: path.join(tmpRoot, 'no-mem'),
+        codexDir: path.join(tmpRoot, 'no-codex'),
+        staleAfterMs: 60_000,
+        now: () => clock,
+      });
+
+      const live = hub.list().find((s) => s.id === 's-stale');
+      assert.equal(live.activeBots, 1);
+      assert.equal(live.phase, 'running');
+
+      clock = t0 + 120_000;
+      const stale = hub.list().find((s) => s.id === 's-stale');
+      assert.equal(stale.activeBots, 0);
+      assert.equal(stale.phase, 'stale');
+    } finally {
+      removeDir(tmpRoot);
     }
   });
 });

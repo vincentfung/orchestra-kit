@@ -192,4 +192,69 @@ describe('memory-reader', () => {
     assert.ok(summary.matchedCurated.some((x) => x.id === 'feedback/feedback_readonly.md' && x.referenced === true));
     assert.ok(summary.matchedCurated.some((x) => x.id === 'project/project_orchestra.md'));
   });
+
+  test('extracts device id from sharded filename fallback and classifies BUG entries', () => {
+    const dir = path.join(tmp, 'mem-v241');
+    fs.mkdirSync(path.join(dir, 'inbox', '2026-12-29'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'inbox', '2026-12-29', 'codex-win-fungx1-eb1b-notes.md'), [
+      '## time=2026-12-29T01:00:00Z | agent=codex | role=director | task=t1',
+      'project: orchestra-kit | conv: abcd1234',
+      'ask: Verify quota window',
+      'outcome: Passed.',
+      '',
+      '## time=2026-12-29T02:00:00Z | agent=sync-qc | role=director | task=bug1',
+      'project: memory-sync-bug | conv: syncqc01',
+      'ask: [BUG][memory-sync] push failed',
+      'outcome: Timeout during push.',
+    ].join('\n'), 'utf8');
+
+    const res = listInbox(dir, { limit: 20 });
+    assert.equal(res.items.length, 2);
+    const bugEntry = res.items.find((x) => x.agent === 'sync-qc');
+    const codexEntry = res.items.find((x) => x.agent === 'codex');
+    assert.equal(codexEntry.device, 'win-fungx1-eb1b');
+    assert.equal(codexEntry.kind, 'note');
+    assert.equal(bugEntry.device, 'win-fungx1-eb1b');
+    assert.equal(bugEntry.kind, 'bug');
+  });
+
+  test('avoids false device/bug extraction on daily notes and prose references, supports sync-qc-<dev>.md', () => {
+    const dir = path.join(tmp, 'mem-v241-edge');
+    fs.mkdirSync(path.join(dir, 'inbox', '2026-12-29'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'inbox', '2026-12-29', 'codex-daily-notes.md'), [
+      '## time=2026-12-29T01:00:00Z | agent=codex | role=director | task=t2',
+      'project: orchestra-kit | conv: daily001',
+      'ask: Wrap up review',
+      'outcome: Fixed [BUG] in router and verified tests.',
+    ].join('\n'), 'utf8');
+    fs.writeFileSync(path.join(dir, 'inbox', '2026-12-29', 'sync-qc-win-fungx1-eb1b.md'), [
+      '---',
+      'tool: sync-qc',
+      '---',
+      '## time=2026-12-29T03:00:00Z | agent=sync-qc | role=director | task=qc1',
+      'project: memory-sync-bug | conv: qc000001',
+      'ask: [BUG] sync failed',
+      'outcome: Network timeout.',
+    ].join('\n'), 'utf8');
+
+    const res = listInbox(dir, { limit: 20 });
+    const daily = res.items.find((x) => x.conv === 'daily001');
+    const qc = res.items.find((x) => x.conv === 'qc000001');
+    assert.equal(daily.device || '', '');
+    assert.equal(daily.kind, 'note');
+    assert.equal(qc.agent, 'sync-qc');
+    assert.equal(qc.device, 'win-fungx1-eb1b');
+    assert.equal(qc.kind, 'bug');
+
+    // Multiline list "- [BUG]" in body is classified as bug
+    fs.writeFileSync(path.join(dir, 'inbox', '2026-12-29', 'codex-win-fungx1-eb1b-notes.md'), [
+      '## time=2026-12-29T04:00:00Z | agent=codex | role=director | task=ml1',
+      'project: orchestra-kit | conv: ml000001',
+      'ask: Session notes',
+      'outcome: Captured follow-ups.',
+      '- [BUG] panel scroll reset during SSE',
+    ].join('\n'), 'utf8');
+    const res2 = listInbox(dir, { limit: 20 });
+    assert.equal(res2.items.find((x) => x.conv === 'ml000001').kind, 'bug');
+  });
 });
