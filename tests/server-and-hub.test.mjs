@@ -455,4 +455,87 @@ describe('dispatch hub HTTP and SSE server', () => {
       await panel.close();
     }
   });
+
+  test('serves auth-guarded /api/appearance, tracks custom.css appearanceRev, and verifies v2.3.0 panel.html invariants', async () => {
+    const vm = await import('node:vm');
+    const home = path.join(tmp, 'home-appear-api');
+    const appDir = path.join(tmp, 'agy-appear-api');
+    const memDir = path.join(tmp, 'mem-appear-api');
+    const env = { ORCHESTRA_KIT_HOME: home };
+    const hub = createHub({ env, home, appDir, memoryDir: memDir });
+    const panel = await startServer({ port: 0, token: 'app-tok', version: '2.3.0', hub, env, pollMs: 100 });
+    try {
+      assert.equal((await fetch(`${panel.origin}/api/appearance`)).status, 401);
+      assert.equal((await fetch(`${panel.origin}/api/appearance`, { method: 'POST' })).status, 401);
+
+      const get1 = await (await fetch(`${panel.origin}/api/appearance`, {
+        headers: { 'x-sidecar-token': panel.token },
+      })).json();
+      assert.equal(get1.config.beamStyle, 'sweep');
+      assert.equal(get1.config.currency, 'CNY');
+
+      const post1 = await (await fetch(`${panel.origin}/api/appearance`, {
+        method: 'POST',
+        headers: { 'x-sidecar-token': panel.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ beamStyle: 'orbit', beamPalette: 'neon', beamSpeed: 1.5, currency: 'USD', customCssEnabled: true }),
+      })).json();
+      assert.equal(post1.config.beamStyle, 'orbit');
+      assert.equal(post1.config.beamPalette, 'neon');
+      assert.equal(post1.config.beamSpeed, 1.5);
+      assert.equal(post1.config.currency, 'USD');
+
+      const snap1 = await (await fetch(`${panel.origin}/api/snapshot`, {
+        headers: { 'x-sidecar-token': panel.token },
+      })).json();
+      assert.equal(snap1.appearanceRev, post1.rev);
+
+      const cssPath = path.join(home, 'custom.css');
+      fs.writeFileSync(cssPath, '.st-brand-foot { opacity: 0.9; }\n', 'utf8');
+      const future = new Date(Date.now() + 5000);
+      fs.utimesSync(cssPath, future, future);
+
+      const post2 = await (await fetch(`${panel.origin}/api/appearance`, {
+        method: 'POST',
+        headers: { 'x-sidecar-token': panel.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      })).json();
+      assert.notEqual(post2.rev, post1.rev);
+
+      const resetRes = await (await fetch(`${panel.origin}/api/appearance`, {
+        method: 'POST',
+        headers: { 'x-sidecar-token': panel.token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reset: true }),
+      })).json();
+      assert.equal(resetRes.config.beamStyle, 'sweep');
+
+      // Validate served panel.html invariants and JS syntax
+      const html = await (await fetch(`${panel.origin}/`)).text();
+      assert.ok(html.includes('id="st-user-custom-css"'));
+      assert.ok(html.includes('tokens: true'));
+      assert.ok(html.includes('tools: false'));
+      assert.ok(!html.includes('preserveAspectRatio="none"'));
+      assert.ok(html.includes('legendBotGraph'));
+      assert.ok(html.includes('legendTokens'));
+      assert.ok(html.includes('legendBeams'));
+      assert.ok(html.includes('@container tok-sec (min-width: 496px)'));
+      assert.ok(html.includes('max(145cqw, 145cqh)'));
+      assert.ok(html.includes('pendingSnap'));
+      assert.ok(html.includes('html[data-st-paused="true"] .st-tok-drop-ring'));
+      assert.ok(html.includes('--st-tok-cache: #059669'));
+      assert.ok(html.includes('tokCtxOpen = false'));
+      assert.ok(html.includes('st-prog-steps'));
+      assert.ok(html.includes('st-tl-card'));
+      assert.ok(html.includes('st-mode-badge'));
+      assert.ok(html.includes('--st-mode-review: #92400e'));
+      assert.ok(html.includes('--st-mode-exec: #115e59'));
+      assert.ok(html.includes('--st-mode-plan: #a5b4fc'));
+      assert.ok(html.includes('aria-pressed'));
+
+      const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+      assert.ok(scripts.length >= 1);
+      new vm.Script(scripts[scripts.length - 1][1]);
+    } finally {
+      await panel.close();
+    }
+  });
 });

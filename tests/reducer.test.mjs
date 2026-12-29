@@ -289,4 +289,73 @@ describe('reducer', () => {
     assert.deepEqual(byId['cyc-a'].parentBotIds, ['__director__']);
     assert.deepEqual(byId['cyc-b'].parentBotIds, ['__director__']);
   });
+
+  test('builds real-data snap.tokens with watermark, 20-call cap, cacheDropCount, fleet aggregation, and quota', () => {
+    const state = createState('tok-s1');
+    applyEvent(state, normalizeEvent({ kind: 'session.start', session: 'tok-s1', model: 'claude-sonnet-4', contextWindow: 100_000 }));
+    for (let i = 0; i < 25; i++) {
+      const cr = i === 24 ? 100 : 900; // call 24 is a cache drop (10%)
+      const inp = i === 24 ? 900 : 100; // normal calls are 90%
+      applyEvent(state, normalizeEvent({
+        kind: 'usage',
+        session: 'tok-s1',
+        model: 'claude-sonnet-4',
+        input: inp,
+        cacheRead: cr,
+        output: 200,
+      }));
+    }
+    applyEvent(state, normalizeEvent({ kind: 'context.event', session: 'tok-s1', action: 'compact', source: 'checkpoint' }));
+    applyEvent(state, normalizeEvent({
+      kind: 'quota.update',
+      session: 'tok-s1',
+      provider: 'codex',
+      windows: [{ id: 'primary', label: '5h', usedPct: 20, remainingPct: 80, windowMinutes: 300 }],
+    }));
+    // Force high watermark (>88%)
+    applyEvent(state, normalizeEvent({ kind: 'usage', session: 'tok-s1', model: 'claude-sonnet-4', input: 85_000, cacheRead: 5_000, output: 1_000 }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'tok-s1', id: 'b-sub', role: 'Helper', childSession: 'sub-1' }));
+
+    const child = createState('sub-1');
+    applyEvent(child, normalizeEvent({ kind: 'usage', session: 'sub-1', model: 'claude-haiku-3.5', input: 10_000, cacheRead: 0, output: 1_000 }));
+
+    const snap = buildSnapshot(state, { extras: { childStates: new Map([['sub-1', child]]) } });
+    assert.equal(snap.tokens.context.level, 'crit');
+    assert.equal(snap.tokens.context.compactions, 1);
+    assert.equal(snap.tokens.recent.length, 20);
+    assert.equal(snap.tokens.cacheDropCount, 2); // call 24 (10%) + high-watermark call (6%)
+    assert.equal(snap.tokens.fleet.length, 2);
+    assert.equal(snap.tokens.breakdown.subTokens, 11_000);
+    assert.equal(snap.tokens.quota.provider, 'codex');
+    assert.equal(snap.tokens.quota.windows[0].remainingPct, 80);
+  });
+
+  test('populates v2.4.0 context lastInput/sources, multi-model execMode list, and fleet mode badges', () => {
+    const state = createState('tok-v24');
+    applyEvent(state, normalizeEvent({ kind: 'session.start', session: 'tok-v24', model: 'gemini-4-hydrogen-high' }));
+    applyEvent(state, normalizeEvent({ kind: 'usage', session: 'tok-v24', model: 'gemini-4-hydrogen-high', input: 1000, cacheRead: 9000, output: 500, execMode: 'plan' }));
+    applyEvent(state, normalizeEvent({ kind: 'usage', session: 'tok-v24', model: 'gemini-helium-high', input: 2000, cacheRead: 8000, output: 400, execMode: 'exec' }));
+    applyEvent(state, normalizeEvent({ kind: 'skill.assign', session: 'tok-v24', skill: 'orchestra-kit' }));
+    applyEvent(state, normalizeEvent({ kind: 'memory.activity', session: 'tok-v24', action: 'read', target: 'MEMORY.md' }));
+    applyEvent(state, normalizeEvent({ kind: 'bot.start', session: 'tok-v24', id: 'b-rv', role: 'Deep Reviewer', type: 'team-reviewer-deep', childSession: 'c-rv' }));
+    const child = createState('c-rv');
+    applyEvent(child, normalizeEvent({ kind: 'usage', session: 'c-rv', model: 'claude-haiku-3.5', input: 1000, cacheRead: 3000, output: 200 }));
+
+    const snap = buildSnapshot(state, { extras: { childStates: new Map([['c-rv', child]]) } });
+    assert.equal(snap.tokens.context.lastInput, 2000);
+    assert.equal(snap.tokens.context.lastCacheRead, 8000);
+    assert.equal(snap.tokens.context.lastOutput, 400);
+    assert.equal(snap.tokens.context.sources.skills, 1);
+    assert.equal(snap.tokens.context.sources.memRead, 1);
+    assert.equal(snap.tokens.context.sources.bots, 1);
+
+    assert.equal(snap.tokens.models.length, 3);
+    const byShort = Object.fromEntries(snap.tokens.models.map((m) => [m.shortModel, m]));
+    assert.equal(byShort.Hydrogen.mode, 'plan');
+    assert.equal(byShort.Helium.mode, 'exec');
+    assert.equal(byShort.Helium.isCurrent, true);
+    assert.ok(byShort.Helium.savedVsMainPct > 50);
+    assert.equal(byShort['Haiku 3.5'].mode, 'review');
+    assert.equal(snap.tokens.fleet.find((f) => f.id === 'b-rv').mode, 'review');
+  });
 });

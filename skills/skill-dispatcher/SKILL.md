@@ -4,7 +4,7 @@ description: Unified skill discovery and subtask routing. Scans the host machine
 license: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial (see LICENSE and COMMERCIAL-LICENSE.md)
 compatibility: Built for Antigravity, Claude Code, and Codex. Helper scripts require Node.js 22+ (24 or newer recommended).
 metadata:
-  version: "2.2.0"
+  version: "2.4.0"
 ---
 
 # Skill Dispatcher

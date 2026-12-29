@@ -672,4 +672,64 @@ describe('codex transcript adapter', () => {
       removeDir(root);
     }
   });
+
+  test('translates context_compacted and token_count rate_limits even when info is null', () => {
+    const tr = new CodexStepTranslator({ sessionId: 'c-quota' });
+    const ev1 = tr.translate({
+      timestamp: '2026-12-28T10:00:00Z',
+      type: 'event_msg',
+      payload: { type: 'context_compacted' },
+    });
+    assert.equal(ev1.length, 1);
+    assert.equal(ev1[0].kind, 'context.event');
+    assert.equal(ev1[0].action, 'compact');
+
+    const ev2 = tr.translate({
+      timestamp: '2026-12-28T10:00:01Z',
+      type: 'event_msg',
+      payload: {
+        type: 'token_count',
+        info: null,
+        rate_limits: {
+          primary: { used_percent: 24.5, window_minutes: 300, resets_at: 1798500000 },
+          secondary: { used_percent: 61, window_minutes: 10080, resets_at: 1798900000 },
+        },
+      },
+    });
+    assert.equal(ev2.length, 1);
+    assert.equal(ev2[0].kind, 'quota.update');
+    assert.equal(ev2[0].windows.length, 2);
+    assert.equal(ev2[0].windows[0].label, '5h');
+    assert.equal(ev2[0].windows[0].remainingPct, 75.5);
+    assert.equal(ev2[0].windows[1].label, '7d');
+    assert.equal(ev2[0].windows[1].remainingPct, 39);
+
+    // Duplicate rate_limits should be deduplicated
+    const ev3 = tr.translate({
+      timestamp: '2026-12-28T10:00:02Z',
+      type: 'event_msg',
+      payload: {
+        type: 'token_count',
+        info: null,
+        rate_limits: {
+          primary: { used_percent: 24.5, window_minutes: 300, resets_at: 1798500000 },
+          secondary: { used_percent: 61, window_minutes: 10080, resets_at: 1798900000 },
+        },
+      },
+    });
+    assert.equal(ev3.length, 0);
+
+    // Out-of-range finite resets_at must degrade to null instead of throwing RangeError
+    const ev4 = tr.translate({
+      timestamp: '2026-12-28T10:00:03Z',
+      type: 'event_msg',
+      payload: {
+        type: 'token_count',
+        info: null,
+        rate_limits: { primary: { used_percent: 30, window_minutes: 300, resets_at: 1e20 } },
+      },
+    });
+    assert.equal(ev4.length, 1);
+    assert.equal(ev4[0].windows[0].resetsAt, null);
+  });
 });

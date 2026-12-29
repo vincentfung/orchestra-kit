@@ -123,4 +123,71 @@ describe('antigravity transcript adapter', () => {
     assert.ok(events.some((e) => e.kind === 'session.summary' && e.lastAsk === 'Check memory design'));
     assert.ok(events.some((e) => e.kind === 'session.summary' && e.lastOutcome === 'Reviewing memory format and plan.'));
   });
+
+  test('emits context.event compact on CHECKPOINT step', () => {
+    const tr = new StepTranslator({ sessionId: 'ckpt-s1' });
+    const ev = tr.translate({ step_index: 5, type: 'CHECKPOINT', created_at: '2026-12-28T10:00:00Z' });
+    assert.ok(ev.some((e) => e.kind === 'context.event' && e.action === 'compact' && e.source === 'checkpoint'));
+  });
+
+  test('tags usage execMode across exit_plan_mode and enter_plan_mode transitions', () => {
+    const tr = new StepTranslator({ sessionId: 'plan-s1' });
+    const e1 = tr.translate({
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      model: 'gemini-4-neon-high',
+      input_tokens: 1000,
+      cache_read_tokens: 2000,
+      output_tokens: 200,
+      tool_calls: [{ name: 'exit_plan_mode', args: { plan: 'p' } }],
+    });
+    assert.equal(e1.find((e) => e.kind === 'usage').execMode, 'plan');
+
+    const e2 = tr.translate({
+      step_index: 2,
+      type: 'PLANNER_RESPONSE',
+      model: 'gemini-helium-high',
+      input_tokens: 500,
+      cache_read_tokens: 1500,
+      output_tokens: 100,
+      tool_calls: [{ name: 'edit_file', args: {} }],
+    });
+    assert.equal(e2.find((e) => e.kind === 'usage').execMode, 'exec');
+
+    const e3 = tr.translate({
+      step_index: 3,
+      type: 'PLANNER_RESPONSE',
+      model: 'gemini-helium-high',
+      input_tokens: 400,
+      cache_read_tokens: 1000,
+      output_tokens: 80,
+      tool_calls: [{ name: 'enter_plan_mode', args: { reason: 'check' } }],
+    });
+    assert.equal(e3.find((e) => e.kind === 'usage').execMode, 'exec');
+
+    const e4 = tr.translate({
+      step_index: 4,
+      type: 'PLANNER_RESPONSE',
+      model: 'gemini-4-neon-high',
+      input_tokens: 600,
+      cache_read_tokens: 2400,
+      output_tokens: 120,
+      tool_calls: [],
+    });
+    assert.equal(e4.find((e) => e.kind === 'usage').execMode, 'plan');
+
+    // Switch back to exec, then send a non-explicit USER_INPUT (e.g. SYSTEM_MESSAGE) — must stay exec
+    tr.translate({ step_index: 5, type: 'PLANNER_RESPONSE', tool_calls: [{ name: 'exit_plan_mode', args: {} }] });
+    tr.translate({ step_index: 6, type: 'USER_INPUT', source: 'SYSTEM', content: 'subagent done' });
+    const e7 = tr.translate({
+      step_index: 7,
+      type: 'PLANNER_RESPONSE',
+      model: 'gemini-helium-high',
+      input_tokens: 300,
+      cache_read_tokens: 900,
+      output_tokens: 60,
+      tool_calls: [],
+    });
+    assert.equal(e7.find((e) => e.kind === 'usage').execMode, 'exec');
+  });
 });

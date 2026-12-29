@@ -123,4 +123,38 @@ describe('normalizeEvent', () => {
     });
     assert.equal(linkEv.parentBotId, 'parent-02');
   });
+
+  test('normalizes context.event, quota.update, and optional usage.durationMs', () => {
+    const usage = normalizeEvent({ kind: 'usage', model: 'gpt-5', input: 100, cacheRead: 400, output: 50, durationMs: 1234.6 });
+    assert.equal(usage.durationMs, 1235);
+    assert.equal(usage.execMode, '');
+    assert.equal(normalizeEvent({ kind: 'usage', input: 1, execMode: 'PLAN' }).execMode, 'plan');
+    assert.equal(normalizeEvent({ kind: 'usage', input: 1, execMode: 'exec' }).execMode, 'exec');
+    assert.equal(normalizeEvent({ kind: 'usage', input: 1, execMode: 'review' }).execMode, 'review');
+    assert.equal(normalizeEvent({ kind: 'usage', input: 1, execMode: 'bogus' }).execMode, '');
+
+    assert.equal(normalizeEvent({ kind: 'context.event', action: 'bogus' }), null);
+    const ce = normalizeEvent({ kind: 'context.event', action: 'compact', source: 'checkpoint' });
+    assert.equal(ce.action, 'compact');
+    assert.equal(ce.source, 'checkpoint');
+
+    assert.equal(normalizeEvent({ kind: 'quota.update', windows: [] }), null);
+    const qu = normalizeEvent({
+      kind: 'quota.update',
+      provider: 'codex',
+      windows: [{ id: 'primary', label: '5h', usedPct: 35, windowMinutes: 300, resetsAt: 1798500000 }],
+    });
+    assert.equal(qu.provider, 'codex');
+    assert.equal(qu.windows.length, 1);
+    assert.equal(qu.windows[0].usedPct, 35);
+    assert.equal(qu.windows[0].remainingPct, 65);
+    assert.ok(qu.windows[0].resetsAt.endsWith('Z'));
+
+    const absurd = normalizeEvent({
+      kind: 'quota.update',
+      provider: 'codex',
+      windows: [{ id: 'primary', label: '5h', usedPct: 10, resetsAt: 1e20 }],
+    });
+    assert.equal(absurd.windows[0].resetsAt, null);
+  });
 });
