@@ -304,9 +304,9 @@ html[data-theme] body {
   border: 0; padding: 0; margin: 0; width: 100%; background: transparent; color: inherit;
   font: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px;
 }
-.st-mem-head { display: flex; align-items: center; gap: 5px; min-width: 0; }
-.st-mem-head > .st-chip { flex: none; }
-.st-mem-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0; }
+.st-mem-head { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 5px; min-width: 0; }
+.st-mem-head > .st-chip { flex: none; max-width: 100%; }
+.st-mem-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 120px; min-width: 0; }
 .st-mem-sub { color: var(--st-muted); font-size: 11.5px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .st-mem-body {
   margin: 4px 0 0; padding: 6px 8px; border-radius: 5px; border: 1px solid var(--st-border);
@@ -1765,6 +1765,40 @@ html[data-theme="light"] { --st-cat-episode: #0369a1; }
   border-color: color-mix(in srgb, var(--st-warn) 55%, transparent);
   color: var(--st-tint-warn-fg);
 }
+/* ===== v2.6.0: Adaptive Policy & RSI Health Drawer ===== */
+.st-policy-err {
+  border: 1px solid color-mix(in srgb, var(--st-warn) 55%, transparent);
+  background: color-mix(in srgb, var(--st-warn) 10%, var(--st-card));
+  color: var(--st-tint-warn-fg); border-radius: 6px; padding: 5px 8px;
+  font-size: 11px; line-height: 1.4; overflow-wrap: anywhere;
+}
+.st-rsi-kpis {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
+}
+@media (max-width: 380px) { .st-rsi-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.st-rsi-kpi {
+  border: 1px solid var(--st-border); border-radius: 5px; padding: 4px 6px;
+  background: var(--st-card); display: flex; flex-direction: column; gap: 1px;
+}
+.st-rsi-kpi-n { font-family: ui-monospace, monospace; font-size: 12.5px; font-weight: 700; }
+.st-rsi-kpi-l { font-size: 9.5px; color: var(--st-muted); }
+.st-rsi-row {
+  display: flex; flex-direction: column; gap: 3px; padding: 5px 6px;
+  border: 1px solid var(--st-border); border-radius: 5px; background: var(--st-card);
+}
+.st-rsi-meter-row { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--st-muted); font-variant-numeric: tabular-nums; }
+.st-rsi-meter { flex: 1; height: 4px; border-radius: 99px; background: var(--st-border); overflow: hidden; }
+.st-rsi-meter > i { display: block; height: 100%; border-radius: 99px; background: var(--st-ok); }
+.st-rsi-meter > i[data-tone="warn"] { background: var(--st-warn); }
+.st-rsi-meter > i[data-tone="err"] { background: var(--st-err); }
+.st-chip[data-tone="const"] {
+  color: var(--st-tint-warn-fg); border-color: color-mix(in srgb, var(--st-warn) 55%, transparent);
+  background: color-mix(in srgb, var(--st-warn) 12%, transparent); font-weight: 650;
+}
+.st-chip[data-tone="shadow"] {
+  color: var(--st-cat-episode); border-color: color-mix(in srgb, var(--st-cat-episode) 45%, transparent);
+  border-style: dashed; background: color-mix(in srgb, var(--st-cat-episode) 8%, transparent);
+}
 </style>
 <style id="st-user-custom-css"></style>
 </head>
@@ -1861,6 +1895,10 @@ html[data-theme="light"] { --st-cat-episode: #0369a1; }
       memEpSituation: 'Context', memEpActions: 'Actions', memEpErrors: 'Errors', memEpOutcome: 'Outcome', memEpLesson: 'Candidate',
       memIncludeSup: 'Superseded', memSupBadge: 'superseded', memValidFrom: 'Valid', memAsOf: 'As of', memConf: 'Conf',
       inbKindEp: 'Episode', memEpisodesUnit: 'ep', memDecisionLbl: 'Tier',
+      memPolicyZero: 'Zero-Config', memPolicyPack: 'Policy', memPolicyErrPrefix: 'taxonomy.json degraded to Zero-Config',
+      memDomAll: 'All Domains', memLcShadow: 'Shadow', memLcDeprecated: 'Deprecated', memConstBadge: 'Locked',
+      memRsiTitle: 'RSI Health', memRsiConst: 'Locked', memRsiActive: 'Active', memRsiShadow: 'Shadow', memRsiDep: 'Deprecated',
+      memRsiProposals: 'Cross-layer proposals', memRsiNoRules: 'No tracked RSI rules or pending proposals yet.', memRsiNeedHuman: 'Human review',
       boardColView: 'Column view (left to right)', boardListView: 'List view (active expanded)',
       boardMoreSubs: 'Show {n} more', boardFewerSubs: 'Show fewer',
       boardExpandTask: 'Expand subtasks', boardFoldTask: 'Collapse column',
@@ -2003,6 +2041,10 @@ html[data-theme="light"] { --st-cat-episode: #0369a1; }
       memEpSituation: '\u60c5\u5883', memEpActions: '\u52a8\u4f5c', memEpErrors: '\u62a5\u9519', memEpOutcome: '\u7ed3\u8bba', memEpLesson: '\u5019\u9009',
       memIncludeSup: '\u542b\u5df2\u53d6\u4ee3', memSupBadge: '\u5df2\u53d6\u4ee3', memValidFrom: '\u751f\u6548', memAsOf: '\u786e\u8ba4', memConf: '\u7f6e\u4fe1',
       inbKindEp: '\u60c5\u666f', memEpisodesUnit: '\u60c5\u666f', memDecisionLbl: '\u51b3\u7b56',
+      memPolicyZero: '\u96f6\u914d\u7f6e', memPolicyPack: '\u7b56\u7565\u5305', memPolicyErrPrefix: 'taxonomy.json \u5f02\u5e38\u5df2\u964d\u7ea7\u4e3a\u96f6\u914d\u7f6e',
+      memDomAll: '\u5168\u90e8\u4e13\u533a', memLcShadow: '\u7070\u5ea6', memLcDeprecated: '\u5df2\u6dd8\u6c70', memConstBadge: '\u5baa\u6cd5\u9501',
+      memRsiTitle: 'RSI \u5065\u5eb7\u5ea6', memRsiConst: '\u5baa\u6cd5\u4fdd\u62a4', memRsiActive: '\u751f\u6548', memRsiShadow: '\u7070\u5ea6', memRsiDep: '\u5df2\u6dd8\u6c70',
+      memRsiProposals: '\u8de8\u5c42\u8dc3\u8fc1\u63d0\u6848', memRsiNoRules: '\u6682\u65e0 RSI \u8ddf\u8e2a\u89c4\u5219\u6216\u8de8\u5c42\u63d0\u6848\u3002', memRsiNeedHuman: '\u9700\u4eba\u5de5\u7b7e\u6838',
       boardColView: '\u5217\u5f0f\u89c6\u56fe\uff08\u4ece\u5de6\u5230\u53f3\uff09', boardListView: '\u5217\u8868\u89c6\u56fe\uff08\u4ec5\u5c55\u5f00\u8fdb\u884c\u4e2d\uff09',
       boardMoreSubs: '\u5c55\u5f00\u5176\u4f59 {n} \u9879', boardFewerSubs: '\u6536\u8d77\u591a\u4f59\u9879',
       boardExpandTask: '\u70b9\u51fb\u5c55\u5f00\u5b50\u4efb\u52a1', boardFoldTask: '\u6298\u53e0\u6b64\u5217',
@@ -2410,7 +2452,7 @@ html[data-theme="light"] { --st-cat-episode: #0369a1; }
     loading: false, error: '', loadedKey: '', overview: null, items: {}, itemLoading: '',
     aiBusy: false, aiNote: '', syncBusy: false, syncNote: '', syncNoteTone: '', syncNoteAt: '', openSyncSetup: false, syncEditing: false, openSyncReport: false, autoTriggeredKey: '', openGuidance: false, openProfile: false, openPromoteDetails: false,
     inbDim: 'none', inbDate: '', inbAgent: '', inbDevice: '', inbProject: '', inbKind: '', inbCapped: true, inbDayOpen: {}, inbDayLimit: {},
-    includeSuperseded: false, thoughtVerdicts: {},
+    includeSuperseded: false, thoughtVerdicts: {}, domainFilter: 'ALL', openRsiDrawer: false,
     searchSeq: 0, searchKey: '', searchItems: null,
     authChallenge: null, authCopied: false, authAllowOrg: false, authConfirmCode: ''
   };
@@ -2632,6 +2674,30 @@ html[data-theme="light"] { --st-cat-episode: #0369a1; }
     if (item.status === 'superseded') {
       headChildren.push(el('span', { 'class': 'st-chip', 'data-tone': 'warn', text: t('memSupBadge') }));
     }
+    var isConstLocked = item.locked === true
+      || item.revisable === false
+      || (String(item.authority || '').toLowerCase() === 'explicit-user' && item.revisable !== true);
+    if (isConstLocked) {
+      headChildren.push(el('span', { 'class': 'st-chip', 'data-tone': 'const', text: t('memConstBadge') }));
+    }
+    if (item.lifecycle === 'shadow') {
+      headChildren.push(el('span', { 'class': 'st-chip', 'data-tone': 'shadow', text: t('memLcShadow') }));
+    } else if (item.lifecycle === 'deprecated') {
+      headChildren.push(el('span', { 'class': 'st-chip', 'data-tone': 'warn', text: t('memLcDeprecated') }));
+    }
+    if (item.domain) {
+      headChildren.push(el('span', { 'class': 'st-chip', 'data-tone': 'accent', text: item.domain }));
+    }
+    if (item.project_id) {
+      headChildren.push(el('span', { 'class': 'st-chip', text: item.project_id }));
+    } else if (item.workspace) {
+      headChildren.push(el('span', { 'class': 'st-chip', text: item.workspace }));
+    }
+    if (!item.domain && Array.isArray(item.tags) && item.tags.length) {
+      item.tags.slice(0, 2).forEach(function (tg) {
+        if (tg) headChildren.push(el('span', { 'class': 'st-chip', text: String(tg) }));
+      });
+    }
     if (Array.isArray(item.matchTags)) {
       item.matchTags.slice(0, 2).forEach(function (mt) {
         if (mt.indexOf('BM25') === 0) headChildren.push(el('span', { 'class': 'st-chip', 'data-tone': 'ep', text: mt }));
@@ -2798,6 +2864,24 @@ html[data-theme="light"] { --st-cat-episode: #0369a1; }
         }, el('span', { text: t('memIncludeSup') + ' (' + supN + ')' })));
       }
       rows.push(el('div', { 'class': 'st-tag-row' }, chipNodes));
+      var pol = memState.overview?.policy || null;
+      if (pol && pol.active && Array.isArray(pol.domains) && pol.domains.length) {
+        var domChips = [el('button', {
+          'class': 'st-pill', type: 'button',
+          'data-active': memState.domainFilter === 'ALL' ? 'true' : 'false',
+          text: t('memDomAll'),
+          onclick: function () { memState.domainFilter = 'ALL'; renderMemoryToolbar(); renderMemoryBody(); }
+        })];
+        pol.domains.forEach(function (d) {
+          domChips.push(el('button', {
+            'class': 'st-pill', type: 'button', title: d.label || d.code,
+            'data-active': memState.domainFilter === d.code ? 'true' : 'false',
+            text: d.code,
+            onclick: function () { memState.domainFilter = memState.domainFilter === d.code ? 'ALL' : d.code; renderMemoryToolbar(); renderMemoryBody(); }
+          }));
+        });
+        rows.push(el('div', { 'class': 'st-tag-row' }, domChips));
+      }
     } else if (memState.tab === 'inbox') {
       var ovInb = memState.overview || {};
       var allInb = Array.isArray(ovInb.inbox) ? ovInb.inbox : [];
@@ -3170,6 +3254,64 @@ html[data-theme="light"] { --st-cat-episode: #0369a1; }
       if (!ov.available) {
         nodes.push(el('div', { 'class': 'st-muted', text: t('memNoneStore') }));
       } else {
+        var polInfo = ov.policy || { mode: 'zero-config', active: false, policyError: '' };
+        nodes.push(el('div', { 'class': 'st-tag-row' },
+          el('span', {
+            'class': 'st-chip',
+            'data-tone': polInfo.active ? 'accent' : null,
+            text: polInfo.active ? (t('memPolicyPack') + ': ' + (polInfo.name || polInfo.version || 'taxonomy.json')) : t('memPolicyZero')
+          }),
+          polInfo.active && polInfo.version ? el('span', { 'class': 'st-chip', text: polInfo.version }) : null));
+        if (polInfo.policyError) {
+          nodes.push(el('div', { 'class': 'st-policy-err', text: t('memPolicyErrPrefix') + ': ' + polInfo.policyError }));
+        }
+        var rsiInfo = ov.rsi || null;
+        if (rsiInfo && rsiInfo.counts) {
+          var rc = rsiInfo.counts;
+          var rsiRules = Array.isArray(rsiInfo.rules) ? rsiInfo.rules : [];
+          var rsiProps = Array.isArray(rsiInfo.proposals) ? rsiInfo.proposals : [];
+          var rsiBody = [
+            el('div', { 'class': 'st-rsi-kpis' },
+              el('div', { 'class': 'st-rsi-kpi' }, el('span', { 'class': 'st-rsi-kpi-n', text: rc.constitutionalLocked || 0 }), el('span', { 'class': 'st-rsi-kpi-l', text: t('memRsiConst') })),
+              el('div', { 'class': 'st-rsi-kpi' }, el('span', { 'class': 'st-rsi-kpi-n', text: rc.active || 0 }), el('span', { 'class': 'st-rsi-kpi-l', text: t('memRsiActive') })),
+              el('div', { 'class': 'st-rsi-kpi' }, el('span', { 'class': 'st-rsi-kpi-n', text: rc.shadow || 0 }), el('span', { 'class': 'st-rsi-kpi-l', text: t('memRsiShadow') })),
+              el('div', { 'class': 'st-rsi-kpi' }, el('span', { 'class': 'st-rsi-kpi-n', text: rc.deprecated || 0 }), el('span', { 'class': 'st-rsi-kpi-l', text: t('memRsiDep') })))
+          ];
+          if (rsiProps.length) {
+            rsiBody.push(el('div', { 'class': 'st-muted', text: t('memRsiProposals') + ' (' + rsiProps.length + ')' }));
+            rsiProps.slice(0, 6).forEach(function (pr) {
+              rsiBody.push(el('div', { 'class': 'st-rsi-row' },
+                el('div', { 'class': 'st-mem-head' },
+                  el('span', { 'class': 'st-chip', 'data-tone': 'shadow', text: pr.targetLayer || 'global' }),
+                  pr.requiresHumanApproval ? el('span', { 'class': 'st-chip', 'data-tone': 'warn', text: t('memRsiNeedHuman') }) : null,
+                  el('span', { 'class': 'st-mem-title', text: pr.title || pr.key }))));
+            });
+          }
+          if (rsiRules.length) {
+            rsiRules.slice(0, 8).forEach(function (rl) {
+              var pct = Math.round(Math.max(0, Math.min(1, Number(rl.score || 0))) * 100);
+              var tone = rl.score < 0.45 ? 'err' : (rl.score < 0.72 ? 'warn' : '');
+              rsiBody.push(el('div', { 'class': 'st-rsi-row' },
+                el('div', { 'class': 'st-mem-head' },
+                  rl.locked ? el('span', { 'class': 'st-chip', 'data-tone': 'const', text: t('memConstBadge') }) : null,
+                  rl.lifecycle === 'shadow' ? el('span', { 'class': 'st-chip', 'data-tone': 'shadow', text: t('memLcShadow') }) : null,
+                  rl.lifecycle === 'deprecated' ? el('span', { 'class': 'st-chip', 'data-tone': 'warn', text: t('memLcDeprecated') }) : null,
+                  el('span', { 'class': 'st-mem-title', text: rl.title || rl.id })),
+                el('div', { 'class': 'st-rsi-meter-row' },
+                  el('div', { 'class': 'st-rsi-meter' }, el('i', { 'data-tone': tone || null, style: 'width:' + pct + '%' })),
+                  el('span', { text: 'E=' + Number(rl.score || 0).toFixed(2) + ' u' + (rl.used || 0) + '/p' + (rl.implicitPass || 0) + '/o' + (rl.outdated || 0) + '/v' + (rl.violation || 0) }))));
+            });
+          } else if (!rsiProps.length) {
+            rsiBody.push(el('div', { 'class': 'st-muted', text: t('memRsiNoRules') }));
+          }
+          var rsiSec = el('details', { 'class': 'st-subsec', open: memState.openRsiDrawer },
+            el('summary', null,
+              el('span', { text: t('memRsiTitle') }),
+              el('span', { 'class': 'st-count', text: (rc.constitutionalLocked || 0) + ' / ' + (rc.total || 0) })),
+            el('div', { 'class': 'st-subsec-body' }, rsiBody));
+          rsiSec.addEventListener('toggle', function () { memState.openRsiDrawer = rsiSec.open; });
+          nodes.push(rsiSec);
+        }
         var baseProf = ov.userProfileBaseline || {};
         var quickTags = []
           .concat(baseProf.userItems || [])
@@ -3204,8 +3346,12 @@ html[data-theme="light"] { --st-cat-episode: #0369a1; }
           if (memState.includeSuperseded && Array.isArray(ov.superseded)) curPool = curPool.concat(ov.superseded);
           filtered = curPool.filter(function (it) {
             if (memState.type !== 'all' && it.type !== memState.type) return false;
-            return matchesNeedle([it.title, it.description, it.preview, it.id].join(' '), needle);
+            if (memState.domainFilter && memState.domainFilter !== 'ALL' && String(it.domain || '').toUpperCase() !== memState.domainFilter) return false;
+            return matchesNeedle([it.title, it.description, it.preview, it.id, it.domain || '', it.project_id || '', it.workspace || '', (it.tags || []).join(' ')].join(' '), needle);
           });
+        }
+        if (memState.domainFilter && memState.domainFilter !== 'ALL' && qTrim && memState.searchItems && memState.searchKey === curSearchKey) {
+          filtered = filtered.filter(function (it) { return String(it.domain || '').toUpperCase() === memState.domainFilter; });
         }
         if (!filtered.length) nodes.push(el('div', { 'class': 'st-muted', text: t('memNoCurated') }));
         else filtered.slice(0, 60).forEach(function (it) { nodes.push(renderMemoryItemCard(it)); });

@@ -1017,7 +1017,11 @@ function resolveRebaseConflicts(storeDir, deviceId, env) {
         env: { ...env, GIT_EDITOR: 'true' },
       });
       if (cont.ok) return { ok: true, forks: createdForks };
-      if (!/rebase/i.test(cont.stderr + cont.stdout)) {
+      const contMsg = `${cont.stderr || ''}\n${cont.stdout || ''}`;
+      if (/no rebase in progress/i.test(contMsg)) {
+        return { ok: false, forks: createdForks, error: 'no rebase in progress' };
+      }
+      if (!/rebase/i.test(contMsg)) {
         return { ok: false, forks: createdForks, error: cont.stderr || cont.stdout };
       }
       continue;
@@ -1051,6 +1055,9 @@ function resolveRebaseConflicts(storeDir, deviceId, env) {
       env: { ...env, GIT_EDITOR: 'true' },
     });
     if (cont.ok) return { ok: true, forks: createdForks };
+    if (/no rebase in progress/i.test(`${cont.stderr || ''}\n${cont.stdout || ''}`)) {
+      return { ok: false, forks: createdForks, error: 'no rebase in progress' };
+    }
   }
   runGit(['rebase', '--abort'], { cwd: storeDir, env });
   return { ok: false, forks: createdForks, error: 'rebase conflict resolution exceeded limit' };
@@ -1117,11 +1124,20 @@ export function syncPull({ storeDir = null, env = process.env, timeoutMs = 60_00
         return { ok: co.ok, error: co.ok ? '' : co.stderr.trim(), forks: [] };
       }
 
+      const localHead = readHeadHash(sDir, 'HEAD', gitEnv);
+      const remoteHead = readHeadHash(sDir, `origin/${cfg.branch}`, gitEnv);
+      if (localHead && remoteHead && localHead === remoteHead) {
+        return { ok: true, forks: [], upToDate: true };
+      }
+
       const dirty = runGit(['status', '--porcelain'], { cwd: sDir, env: gitEnv });
       let stashed = false;
       if (dirty.stdout.trim()) {
         const st = runGit(['stash', 'push', '-u', '-m', 'orchestra-sync-autostash'], { cwd: sDir, env: gitEnv });
-        stashed = st.ok && !/No local changes/i.test(st.stdout);
+        if (!st.ok) {
+          return { ok: false, forks: [], error: formatGitError(st, effTimeoutMs, 'stash failed') };
+        }
+        stashed = !/No local changes/i.test(st.stdout);
       }
 
       const rebase = runGit([...GIT_AUTHOR_ARGS, 'rebase', `origin/${cfg.branch}`], {

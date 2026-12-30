@@ -27,6 +27,14 @@ import {
   DEFAULT_THOUGHTS_CONFIG,
   normalizeThoughtsConfig,
 } from '../../../lib/dispatch-hub/memory-thoughts.mjs';
+import {
+  DEFAULT_SLICE_BUDGET,
+  extractProjectIdFromMeta,
+  inferDomainFromContext,
+  loadTaxonomyPolicy,
+  validateMemoryMeta,
+} from '../../../lib/dispatch-hub/memory-policy.mjs';
+import { isConstitutionalRecord } from '../../../lib/dispatch-hub/memory-rsi.mjs';
 
 // Hard minimum shared by every script in these skills. Recommended: 24.
 export const MIN_NODE_MAJOR = 22;
@@ -236,6 +244,17 @@ export function parseFrontmatter(raw) {
         continue;
       }
     }
+    if (val.startsWith('{') && val.endsWith('}')) {
+      try {
+        const parsedObj = JSON.parse(val);
+        if (parsedObj && typeof parsedObj === 'object' && !Array.isArray(parsedObj)) {
+          data[key] = parsedObj;
+          continue;
+        }
+      } catch {
+        // leave as plain string
+      }
+    }
     if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
       val = val.slice(1, -1);
     }
@@ -252,6 +271,10 @@ function formatFrontmatter(fields) {
       const clean = [...new Set(v.map((x) => String(x).replace(/\r?\n/g, ' ').trim()).filter(Boolean))];
       if (!clean.length) continue;
       lines.push(`${k}: ${JSON.stringify(clean)}`);
+      continue;
+    }
+    if (typeof v === 'object' && !Array.isArray(v)) {
+      lines.push(`${k}: ${JSON.stringify(v)}`);
       continue;
     }
     if (typeof v === 'boolean' || typeof v === 'number') {
@@ -511,26 +534,120 @@ export function searchMemory(storeDir, {
   return hits.slice(0, limit);
 }
 
-export function sliceMemoryForBrief(storeDir, { task, project = null, limit = 5, maxBytes = 1800 } = {}) {
-  const combinedQuery = [task, project ? path.basename(project) : ''].filter(Boolean).join(' ');
-  const results = searchMemory(storeDir, { query: combinedQuery, limit: Math.max(limit * 2, 8) });
-  // Always surface core user/feedback entries if query hits are sparse
-  const selected = results.slice(0, limit);
-  const lines = [
-    'Historical evidence from shared memory (~/.agents/memory); current user instructions and repository rules always win on conflict:',
-  ];
-  let totalBytes = Buffer.byteLength(lines[0], 'utf8');
+export function sliceMemoryForBrief(storeDir, {
+  task,
+  project = null,
+  workspace = null,
+  domain = null,
+  project_id = null,
+  projectId = null,
+  limit = 5,
+  maxBytes = 1800,
+  stateDir = null,
+  env = process.env,
+} = {}) {
+  const policy = loadTaxonomyPolicy(storeDir, { env });
+  const wsName = workspace || (project ? path.basename(String(project).replace(/[\\/]+$/, '')) : '');
+  const reqPid = String(project_id || projectId || '').trim();
+  const resolvedDomain = inferDomainFromContext({
+    domain: domain || '',
+    project_id: reqPid,
+    workspace: wsName,
+    text: task,
+  }, policy);
+  const budget = policy?.sliceBudget || DEFAULT_SLICE_BUDGET;
+  const combinedQuery = [task, wsName].filter(Boolean).join(' ');
+  const poolLimit = Math.max(limit * 4, 16);
+  let results = [];
+  if (storeDir && fs.existsSync(storeDir)) {
+    try {
+      results = searchIndexedMemory(storeDir, {
+        query: combinedQuery,
+        project: wsName,
+        domain: policy?.active && resolvedDomain !== policy.defaultDomain ? resolvedDomain : '',
+        project_id: reqPid,
+        workspace: wsName,
+        stateDir,
+        env,
+        limit: poolLimit,
+      }).items;
+    } catch {
+      results = searchMemory(storeDir, { query: combinedQuery, limit: poolLimit, stateDir, env });
+    }
+  }
+
+  // Tiered quota buckets: L1 Global (30%), L2 Domain/Topics (35%), L3 Project/Workspace (35%).
+  const bL1 = [];
+  const bL2 = [];
+  const bL3 = [];
+  for (const item of results) {
+    const itemDom = String(item.domain || '').toUpperCase();
+    const itemPid = extractProjectIdFromMeta(item);
+    const isConst = isConstitutionalRecord(item);
+    if (isConst || item.type === 'user' || (policy?.active && itemDom === String(policy.defaultDomain).toUpperCase())) {
+      bL1.push(item);
+    } else if (item.type === 'project' || (reqPid && itemPid && itemPid.toUpperCase() === reqPid.toUpperCase()) || (wsName && item.workspace && String(item.workspace).toLowerCase().includes(wsName.toLowerCase()))) {
+      bL3.push(item);
+    } else {
+      bL2.push(item);
+    }
+  }
+  // Constitutional records always sort first inside L1.
+  bL1.sort((a, b) => (isConstitutionalRecord(b) ? 1 : 0) - (isConstitutionalRecord(a) ? 1 : 0) || (b.score || 0) - (a.score || 0));
+
+  const headerLine = 'Historical evidence from shared memory (~/.agents/memory); current user instructions and repository rules always win on conflict:';
+  const lines = [headerLine];
+  let totalBytes = Buffer.byteLength(headerLine, 'utf8');
+  const usableBytes = Math.max(200, maxBytes - totalBytes);
+  const quotas = {
+    l1: Math.floor(usableBytes * budget.l1GlobalMaxRatio),
+    l2: Math.floor(usableBytes * budget.l2DomainMaxRatio),
+    l3: Math.floor(usableBytes * budget.l3ProjectMaxRatio),
+  };
+  const used = { l1: 0, l2: 0, l3: 0 };
   const included = [];
-  for (const item of selected) {
-    const entry = `- [${item.type}] **${item.title}** (${item.relPath}): ${item.snippet || item.description}`;
-    const entryBytes = Buffer.byteLength(entry, 'utf8') + 1;
-    if (totalBytes + entryBytes > maxBytes && included.length > 0) break;
+  const seen = new Set();
+
+  const tryAdd = (item, bucketKey, capBytes) => {
+    if (!item || seen.has(item.id || item.relPath)) return false;
+    if (included.length >= limit) return false;
+    const prefix = `- [${item.type}${item.domain ? `/${item.domain}` : ''}] **${item.title}** (${item.relPath}): `;
+    const rawDetail = String(item.snippet || item.description || '');
+    let entry = `${prefix}${rawDetail}`;
+    let entryBytes = Buffer.byteLength(entry, 'utf8') + 1;
+    if (included.length === 0 && totalBytes + entryBytes > maxBytes) {
+      const avail = Math.max(24, maxBytes - totalBytes - Buffer.byteLength(prefix, 'utf8') - 5);
+      entry = `${prefix}${Buffer.from(rawDetail, 'utf8').subarray(0, avail).toString('utf8').replace(/\uFFFD/g, '')}...`;
+      entryBytes = Buffer.byteLength(entry, 'utf8') + 1;
+    }
+    if (capBytes != null && used[bucketKey] + entryBytes > capBytes && used[bucketKey] > 0) return false;
+    if (totalBytes + entryBytes > maxBytes && included.length > 0) return false;
     lines.push(entry);
     totalBytes += entryBytes;
+    used[bucketKey] += entryBytes;
+    seen.add(item.id || item.relPath);
     included.push(item);
+    return true;
+  };
+
+  for (const it of bL1) tryAdd(it, 'l1', quotas.l1);
+  for (const it of bL3) tryAdd(it, 'l3', quotas.l3);
+  for (const it of bL2) tryAdd(it, 'l2', quotas.l2);
+  // Redistribute unused budget across remaining hits without dropping matches unnecessarily.
+  for (const it of [...bL1, ...bL3, ...bL2]) {
+    if (included.length >= limit) break;
+    tryAdd(it, 'l2', null);
   }
+
   return {
     ok: true,
+    mode: policy?.active ? 'policy' : 'zero-config',
+    domain: resolvedDomain,
+    project_id: reqPid,
+    quota: {
+      ratios: { l1: budget.l1GlobalMaxRatio, l2: budget.l2DomainMaxRatio, l3: budget.l3ProjectMaxRatio },
+      usedBytes: used,
+    },
     count: included.length,
     items: included,
     markdown: included.length ? lines.join('\n') : 'No matching entries in shared memory for this task.',
@@ -559,6 +676,15 @@ export function saveMemory(storeDir, {
   supersedes = null,
   supersededBy = null,
   revisable = null,
+  workspace = null,
+  tags = null,
+  domain = null,
+  project_id = null,
+  projectId = null,
+  lifecycle = null,
+  standard_ref = null,
+  standardRef = null,
+  allowConstitutionalEdit = false,
   stateDir = null,
   env = process.env,
 } = {}) {
@@ -579,23 +705,72 @@ export function saveMemory(storeDir, {
   const target = path.join(storeDir, type, fileName);
   let nextBody = String(body || '').trim();
   let prevData = {};
+  const policy = loadTaxonomyPolicy(storeDir, { env });
+  const roleKey = String(role || '').trim().toLowerCase();
   if (fs.existsSync(target)) {
     const prev = parseFrontmatter(fs.readFileSync(target, 'utf8'));
     prevData = prev.data || {};
+    if (isConstitutionalRecord(prevData)) {
+      const leaseCanEditConst = Boolean(policy.active && roleKey && policy.roleLeases?.[roleKey]?.canEditConstitution === true);
+      const explicitUserBypass = Boolean(allowConstitutionalEdit) || (roleKey === 'user' && agent !== 'auto-promote');
+      const blocked = agent === 'auto-promote' || !(explicitUserBypass || leaseCanEditConst);
+      if (blocked) {
+        const err = new Error(`Refusing unauthorized overwrite of constitutional memory: ${type}/${fileName}`);
+        err.code = 'CONSTITUTIONAL_LOCK';
+        throw err;
+      }
+    }
     if (append && prev.body.trim()) {
       nextBody = `${prev.body.trim()}\n\n${nextBody}`;
+    }
+  }
+  const reqProjectId = project_id || projectId || prevData.project_id || prevData.projectId || '';
+  const reqWorkspace = workspace || prevData.workspace || '';
+  const effectiveRole = role || prevData.teamRole || '';
+  const metaCheck = validateMemoryMeta({
+    domain: domain || prevData.domain || '',
+    project_id: reqProjectId,
+    workspace: reqWorkspace,
+    teamRole: effectiveRole,
+  }, policy);
+  if (policy.active && !metaCheck.ok && metaCheck.leaseViolation) {
+    const err = new Error(`Role lease violation: ${metaCheck.errors.join(', ')}`);
+    err.code = 'ROLE_LEASE_VIOLATION';
+    throw err;
+  }
+  if (policy.active && prevData.domain) {
+    const prevCheck = validateMemoryMeta({ domain: prevData.domain, teamRole: effectiveRole }, policy);
+    if (!prevCheck.ok && prevCheck.leaseViolation) {
+      const err = new Error(`Role lease violation on existing record domain: ${prevCheck.errors.join(', ')}`);
+      err.code = 'ROLE_LEASE_VIOLATION';
+      throw err;
     }
   }
   const nowIso = new Date().toISOString();
   const prevEntities = Array.isArray(prevData.entities) ? prevData.entities : [];
   const prevProv = Array.isArray(prevData.provenance) ? prevData.provenance : [];
   const prevAliases = Array.isArray(prevData.aliases) ? prevData.aliases : [];
+  const prevTags = Array.isArray(prevData.tags) ? prevData.tags : [];
   const mergedEntities = Array.isArray(entities) ? [...new Set([...prevEntities, ...entities])] : (prevEntities.length ? prevEntities : undefined);
   const mergedProv = Array.isArray(provenance) ? [...new Set([...prevProv, ...provenance])] : (prevProv.length ? prevProv : undefined);
   const mergedAliases = Array.isArray(aliases) ? [...new Set([...prevAliases, ...aliases])] : (prevAliases.length ? prevAliases : undefined);
+  const mergedTags = Array.isArray(tags) ? [...new Set([...prevTags, ...tags])] : (prevTags.length ? prevTags : undefined);
   const confVal = Number.isFinite(Number(confidence)) && confidence !== null
     ? Math.max(0, Math.min(1, Number(confidence)))
     : (Number.isFinite(Number(prevData.confidence)) ? Number(prevData.confidence) : 0.9);
+  const resolvedStdRef = (standard_ref && typeof standard_ref === 'object')
+    ? standard_ref
+    : ((standardRef && typeof standardRef === 'object')
+      ? standardRef
+      : ((prevData.standard_ref && typeof prevData.standard_ref === 'object')
+        ? prevData.standard_ref
+        : (prevData.standardRef && typeof prevData.standardRef === 'object' ? prevData.standardRef : undefined)));
+  const resolvedAuthority = authority || prevData.authority || (agent === 'auto-promote' ? 'inferred-episode' : 'curated-manual');
+  const resolvedRevisable = revisable !== null
+    ? Boolean(revisable)
+    : (prevData.revisable !== undefined
+      ? !(prevData.revisable === false || String(prevData.revisable).toLowerCase() === 'false')
+      : String(resolvedAuthority).toLowerCase() !== 'explicit-user');
 
   const fm = formatFrontmatter({
     type,
@@ -605,9 +780,15 @@ export function saveMemory(storeDir, {
     sourceAgent: agent || prevData.sourceAgent || undefined,
     teamRole: role || prevData.teamRole || undefined,
     scope: scope || prevData.scope || undefined,
+    workspace: reqWorkspace || undefined,
+    tags: mergedTags,
+    domain: (domain || prevData.domain || (policy.active ? metaCheck.domain : '')) || undefined,
+    project_id: metaCheck.project_id || undefined,
+    lifecycle: lifecycle || prevData.lifecycle || 'active',
+    standard_ref: resolvedStdRef,
     status: status || prevData.status || 'active',
     confidence: Number(confVal.toFixed(2)),
-    authority: authority || prevData.authority || (agent === 'auto-promote' ? 'inferred-episode' : 'curated-manual'),
+    authority: resolvedAuthority,
     validFrom: validFrom || prevData.validFrom || nowIso.slice(0, 10),
     asOf: asOf || nowIso,
     observedAt: observedAt || prevData.observedAt || nowIso,
@@ -616,7 +797,7 @@ export function saveMemory(storeDir, {
     aliases: mergedAliases,
     supersedes: supersedes || prevData.supersedes || undefined,
     supersededBy: supersededBy || prevData.supersededBy || undefined,
-    revisable: revisable !== null ? Boolean(revisable) : (prevData.revisable !== undefined ? prevData.revisable : true),
+    revisable: resolvedRevisable,
   });
   fs.writeFileSync(target, `${fm}\n\n${nextBody}\n`, 'utf8');
   const idx = rebuildIndex(storeDir, { stateDir, env });
@@ -736,6 +917,8 @@ export function parseArgs(argv) {
     '--auto-init': 'autoInit', '--min-steps': 'minSteps',
     '--auto-promote': 'autoPromote', '--auto-promote-mode': 'autoPromoteMode',
     '--schedule-hours': 'scheduleHours', '--cooldown-minutes': 'cooldownMinutes',
+    '--domain': 'domain', '--project-id': 'projectId', '--workspace': 'workspace',
+    '--lifecycle': 'lifecycle', '--tags': 'tags',
   };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
@@ -754,8 +937,10 @@ export function parseArgs(argv) {
     }
     throw new UsageError(`unknown argument: ${a}`);
   }
-  opts.limit = Number(opts.limit) || 10;
-  opts.maxBytes = Number(opts.maxBytes) || 1800;
+  const parsedLimit = Number(opts.limit);
+  opts.limit = Number.isFinite(parsedLimit) && parsedLimit >= 0 ? Math.trunc(parsedLimit) : 10;
+  const parsedMaxBytes = Number(opts.maxBytes);
+  opts.maxBytes = Number.isFinite(parsedMaxBytes) && parsedMaxBytes > 0 ? Math.trunc(parsedMaxBytes) : 1800;
   if (command === 'search' && !opts.query) throw new UsageError('search needs --query');
   if (command === 'slice' && !opts.task) throw new UsageError('slice needs --task');
   if (command === 'save' && !opts.body && !opts.bodyFile) throw new UsageError('save needs --body or --body-file');
@@ -869,8 +1054,12 @@ export function main(argv = process.argv.slice(2), env = process.env) {
       const res = sliceMemoryForBrief(storeDir, {
         task: opts.task,
         project: opts.project,
+        workspace: opts.workspace,
+        domain: opts.domain,
+        project_id: opts.projectId,
         limit: opts.limit,
         maxBytes: opts.maxBytes,
+        env,
       });
       if (opts.json) process.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
       else process.stdout.write(`${res.markdown}\n`);
@@ -878,6 +1067,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     }
     if (opts.command === 'save') {
       const body = opts.bodyFile ? fs.readFileSync(path.resolve(opts.bodyFile), 'utf8') : opts.body;
+      const tagsList = opts.tags ? String(opts.tags).split(',').map((t) => t.trim()).filter(Boolean) : null;
       const res = saveMemory(storeDir, {
         type: opts.type,
         slug: opts.slug,
@@ -887,7 +1077,13 @@ export function main(argv = process.argv.slice(2), env = process.env) {
         agent: opts.agent,
         role: opts.role,
         scope: opts.scope,
+        workspace: opts.workspace,
+        tags: tagsList,
+        domain: opts.domain,
+        project_id: opts.projectId,
+        lifecycle: opts.lifecycle,
         append: opts.append,
+        env,
       });
       if (env.ORCHESTRA_KIT_NO_MEMORY_SYNC !== '1' && env.CI !== 'true') {
         try {
@@ -935,6 +1131,10 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     if (err.code === 'SECRET_REFUSED') {
       process.stderr.write(`team-memory: ${err.message}\n`);
       return 3;
+    }
+    if (err.code === 'CONSTITUTIONAL_LOCK' || err.code === 'ROLE_LEASE_VIOLATION') {
+      process.stderr.write(`team-memory: ${err.message}\n`);
+      return 4;
     }
     if (err.code === 'ENOENT') {
       process.stderr.write(`team-memory: ${err.message}\n`);

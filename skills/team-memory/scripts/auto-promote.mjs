@@ -32,6 +32,16 @@ import { defaultSummaryRunner, detectSummaryProvider } from '../../../lib/dispat
 import { createDecisionAdapter } from '../../../lib/dispatch-hub/decision-adapter.mjs';
 import { interleaveFusion, searchIndexedMemory } from '../../../lib/dispatch-hub/memory-index.mjs';
 import { archiveExpiredEpisodes, listEpisodes } from '../../../lib/dispatch-hub/session-window.mjs';
+import {
+  extractLeadingTags,
+  inferDomainFromContext,
+  loadTaxonomyPolicy,
+  validateMemoryMeta,
+} from '../../../lib/dispatch-hub/memory-policy.mjs';
+import {
+  buildRsiHealthSummary,
+  isConstitutionalRecord,
+} from '../../../lib/dispatch-hub/memory-rsi.mjs';
 import { safeText, sanitizeId } from '../../../lib/dispatch-hub/schema.mjs';
 import {
   hashMemoryContent,
@@ -126,6 +136,9 @@ function authorityRankOf(val) {
 export function arbitrateAction({ candidate, existing, nowIso = new Date().toISOString() } = {}) {
   if (!existing) {
     return { action: 'create', reason: 'no-existing-match' };
+  }
+  if (isConstitutionalRecord(existing)) {
+    return { action: 'conflict-review', reason: 'constitutional-lock' };
   }
   const candAuth = authorityRankOf(candidate?.authority || 'inferred-episode');
   const existAuth = authorityRankOf(existing?.authority || 'curated-manual');
@@ -422,7 +435,7 @@ function snapshotBackup(storeDir, targetRelPath, auditId) {
   return { backupDir, existed };
 }
 
-function promoteCandidateToCurated(storeDir, stateDir, candidate, { trigger, mode, decisionTier = 'tier0', now }) {
+function promoteCandidateToCurated(storeDir, stateDir, candidate, { trigger, mode, decisionTier = 'tier0', policy = null, env = process.env, now }) {
   const auditId = `prom-${now()}-${Math.random().toString(36).slice(2, 6)}`;
   const targetRelPath = `${candidate.type}/${candidate.type}_${candidate.slug}.md`;
   const targetFile = path.join(storeDir, targetRelPath);
@@ -433,10 +446,40 @@ function promoteCandidateToCurated(storeDir, stateDir, candidate, { trigger, mod
   let existingData = null;
   let supersededArchive = '';
 
+  const activePolicy = policy || loadTaxonomyPolicy(storeDir, { env });
+  let leadTags = extractLeadingTags(candidate.body || '', activePolicy);
+  if (!leadTags.domain && !leadTags.project_id && candidate.title) {
+    leadTags = extractLeadingTags(candidate.title, activePolicy);
+  }
+  const writerRole = candidate.teamRole || candidate.role || 'curator';
+  const resolvedDomain = inferDomainFromContext({
+    domain: candidate.domain || leadTags.domain || '',
+    project_id: candidate.project_id || candidate.projectId || leadTags.project_id || '',
+    workspace: candidate.workspace || candidate.project || '',
+    text: candidate.body || candidate.title || '',
+    tags: candidate.tags || [],
+  }, activePolicy);
+  const resolvedPid = candidate.project_id || candidate.projectId || leadTags.project_id || '';
+  const metaCheck = validateMemoryMeta({
+    domain: resolvedDomain,
+    project_id: resolvedPid,
+    workspace: candidate.workspace || candidate.project || '',
+    teamRole: writerRole,
+  }, activePolicy);
+  if (activePolicy?.active && !metaCheck.ok && metaCheck.leaseViolation) {
+    return { promoted: false, downgradeReason: `lease-denied:${metaCheck.errors.join(',')}` };
+  }
+
   const effectiveAuthority = candidate.authority || (candidate.tier === 'A' ? 'verified-run' : 'inferred-episode');
   if (existedBefore) {
     const prevRaw = fs.readFileSync(targetFile, 'utf8');
     existingData = parseFrontmatter(prevRaw).data || {};
+    if (activePolicy?.active && existingData.domain) {
+      const prevLease = validateMemoryMeta({ domain: existingData.domain, teamRole: writerRole }, activePolicy);
+      if (!prevLease.ok && prevLease.leaseViolation) {
+        return { promoted: false, downgradeReason: `lease-denied-existing:${prevLease.errors.join(',')}` };
+      }
+    }
     const decision = arbitrateAction({ candidate: { ...candidate, authority: effectiveAuthority }, existing: existingData, nowIso });
     if (decision.action === 'conflict-review') {
       return { promoted: false, downgradeReason: decision.reason };
@@ -463,24 +506,38 @@ function promoteCandidateToCurated(storeDir, stateDir, candidate, { trigger, mod
   const nextBody = action === 'merge' && existed
     ? `## 历史演化 (${nowIso.slice(0, 10)})\n${candidate.body}`
     : candidate.body;
-  const res = saveMemory(storeDir, {
-    type: candidate.type,
-    slug: candidate.slug,
-    title: candidate.title,
-    description: candidate.description,
-    body: nextBody,
-    agent: 'auto-promote',
-    role: 'curator',
-    append: action === 'merge',
-    authority: effectiveAuthority,
-    confidence: candidate.confidence ?? (action === 'merge' ? 0.9 : 0.85),
-    observedAt: candidate.observedAt || nowIso,
-    entities: candidate.entities || null,
-    provenance: candidate.sourceIds || null,
-    supersedes: supersededArchive || null,
-    stateDir,
-    env: process.env,
-  });
+  const resolvedLifecycle = candidate.lifecycle
+    || (!existedBefore && effectiveAuthority === 'inferred-episode' ? 'shadow' : undefined);
+  let res;
+  try {
+    res = saveMemory(storeDir, {
+      type: candidate.type,
+      slug: candidate.slug,
+      title: candidate.title,
+      description: candidate.description,
+      body: nextBody,
+      agent: 'auto-promote',
+      role: writerRole,
+      append: action === 'merge',
+      authority: effectiveAuthority,
+      confidence: candidate.confidence ?? (action === 'merge' ? 0.9 : 0.85),
+      observedAt: candidate.observedAt || nowIso,
+      entities: candidate.entities || null,
+      provenance: candidate.sourceIds || null,
+      supersedes: supersededArchive || null,
+      workspace: candidate.workspace || candidate.project || null,
+      domain: activePolicy?.active ? metaCheck.domain : (candidate.domain || leadTags.domain || null),
+      project_id: metaCheck.project_id || null,
+      lifecycle: resolvedLifecycle || null,
+      stateDir,
+      env,
+    });
+  } catch (err) {
+    if (err?.code === 'ROLE_LEASE_VIOLATION' || err?.code === 'CONSTITUTIONAL_LOCK') {
+      return { promoted: false, downgradeReason: err.code === 'CONSTITUTIONAL_LOCK' ? 'constitutional-lock' : `lease-denied:${err.message}` };
+    }
+    throw err;
+  }
 
   const auditEntry = {
     id: auditId,
@@ -692,6 +749,7 @@ export async function runAutoPromote({
     const queued = [];
     let discarded = 0;
 
+    const activePolicy = loadTaxonomyPolicy(sDir, { env });
     const entryConvMap = new Map(targetEntries.map((e) => [e.id, e.conv || shortSid || 'session']));
     const distinctBatchConvs = [...new Set(targetEntries.map((e) => e.conv).filter(Boolean))];
 
@@ -720,7 +778,7 @@ export async function runAutoPromote({
           promoted.push({ relPath: `${c.type}/${c.type}_${c.slug}.md`, title: c.title, dryRun: true });
           continue;
         }
-        const outcome = promoteCandidateToCurated(sDir, stDir, c, { trigger, mode: ap.mode, decisionTier, now });
+        const outcome = promoteCandidateToCurated(sDir, stDir, c, { trigger, mode: ap.mode, decisionTier, policy: activePolicy, env, now });
         if (outcome.promoted) {
           promoted.push(outcome.auditEntry);
           // Remove matching item from review queue if previously staged
@@ -741,7 +799,7 @@ export async function runAutoPromote({
         && qItem.sessionsSeen.length >= ap.patternPromoteSessions;
 
       if (autoUpgradePattern && !dryRun) {
-        const up = promoteCandidateToCurated(sDir, stDir, qItem, { trigger, mode: ap.mode, decisionTier, now });
+        const up = promoteCandidateToCurated(sDir, stDir, qItem, { trigger, mode: ap.mode, decisionTier, policy: activePolicy, env, now });
         if (up.promoted) {
           promoted.push(up.auditEntry);
           const idx = queue.indexOf(qItem);
@@ -773,6 +831,16 @@ export async function runAutoPromote({
       : [];
     const archived = [...archivedInbox, ...archivedEpisodes];
 
+    const rsiSummary = buildRsiHealthSummary(sDir, {
+      stateDir: stDir,
+      env,
+      curatedItems: listCurated(sDir).items,
+      episodes: episodeList.items,
+      policy: activePolicy,
+      roots: [sDir],
+      now,
+    });
+
     if (!dryRun) {
       saveQueue(stDir, queue);
       saveCursor(stDir, cursor);
@@ -791,6 +859,7 @@ export async function runAutoPromote({
       queued,
       discarded,
       archived,
+      rsiSummary,
     };
   } finally {
     releaseLock(lock);
