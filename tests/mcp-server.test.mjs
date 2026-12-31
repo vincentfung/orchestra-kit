@@ -199,7 +199,7 @@ describe('Zero-dep Stdio MCP Server (--host scoped)', () => {
       const init = await client.request(1, 'initialize', { protocolVersion: '2024-11-05', capabilities: {} });
       assert.equal(init.result.protocolVersion, '2024-11-05');
       assert.deepEqual(init.result.capabilities, { tools: {} });
-      assert.deepEqual(init.result.serverInfo, { name: 'orchestra-kit-mcp', version: '2.6.0' });
+      assert.deepEqual(init.result.serverInfo, { name: 'orchestra-kit-mcp', version: '2.6.1' });
 
       client.notify('notifications/initialized', {});
 
@@ -499,7 +499,7 @@ describe('Zero-dep Stdio MCP Server (--host scoped)', () => {
 
   test('rejects oversized Content-Length frame with -32600 without crashing stdio server', async () => {
     const env = createIsolatedEnv('oversize-cl');
-    const child = spawn(process.execPath, [SERVER_PATH, '--host', 'codex'], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [SERVER_PATH, '--host', 'codex'], { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     let stdout = '';
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (d) => { stdout += d; });
@@ -747,5 +747,99 @@ describe('Zero-dep Stdio MCP Server (--host scoped)', () => {
     })).result.content[0].text);
     assert.equal(emitA.event.session, 'sess_mine-aaaa');
     assert.equal(fs.existsSync(path.join(eventsDir(env, 'zcode'), 'sess_other-bbbb.ndjson')), false);
+  });
+
+  test('orchestra_board action="subtask" supports batch subtasks string and array inputs', async () => {
+    const proj = path.join(tmp, 'mcp-subtask-batch');
+    fs.mkdirSync(proj, { recursive: true });
+    const env = createIsolatedEnv('mcp-subtask-batch');
+    const handler = createMcpHandler({ hostScope: 'zcode', env });
+
+    await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 501,
+      method: 'tools/call',
+      params: { name: 'orchestra_board', arguments: { action: 'init', project: proj, goal: 'Subtask batch' } },
+    });
+    const added = JSON.parse((await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 502,
+      method: 'tools/call',
+      params: { name: 'orchestra_board', arguments: { action: 'add', project: proj, title: 'Card 1' } },
+    })).result.content[0].text);
+
+    const batchPipe = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 503,
+      method: 'tools/call',
+      params: {
+        name: 'orchestra_board',
+        arguments: { action: 'subtask', project: proj, id: added.task.id, subtasks: 'Step 1|Step 2' },
+      },
+    });
+    assert.equal(batchPipe.result.isError, false);
+    const pipeData = JSON.parse(batchPipe.result.content[0].text);
+    assert.equal(pipeData.ok, true);
+    assert.equal(pipeData.eventEmitted, true);
+    assert.deepEqual(pipeData.task.subtasks.map((s) => s.title), ['Step 1', 'Step 2']);
+
+    const batchArr = await handler.handleRequest({
+      jsonrpc: '2.0',
+      id: 504,
+      method: 'tools/call',
+      params: {
+        name: 'orchestra_board',
+        arguments: {
+          action: 'subtask',
+          project: proj,
+          id: added.task.id,
+          subtasks: [{ id: 'S1', title: 'Step 1 done', status: 'done' }, 'Step 3'],
+        },
+      },
+    });
+    assert.equal(batchArr.result.isError, false);
+    const arrData = JSON.parse(batchArr.result.content[0].text);
+    assert.equal(arrData.task.subtasks.length, 3);
+    assert.equal(arrData.task.subtasks[0].title, 'Step 1 done');
+    assert.equal(arrData.task.subtasks[0].status, 'done');
+    assert.equal(arrData.task.subtasks[2].title, 'Step 3');
+  });
+
+  test('orchestra_skill_route prefers active host plugin copy and writes host-scoped catalog', async () => {
+    const env = createIsolatedEnv('mcp-skill-host-iso');
+    const proj = path.join(tmp, 'proj-skill-host-iso');
+    fs.mkdirSync(proj, { recursive: true });
+
+    const writeDummySkill = (base, name, desc) => {
+      const dir = path.join(base, name);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${desc}\n---\n# ${name}\n`, 'utf8');
+    };
+    writeDummySkill(path.join(env.HOME, '.gemini', 'config', 'plugins', 'orchestra-kit', 'skills'), 'orchestra-kit', 'Multi-bot orchestration. Trigger: orchestra.');
+    writeDummySkill(path.join(env.HOME, '.zcode', 'plugin-workspace', 'orchestra-kit', 'skills'), 'orchestra-kit', 'Multi-bot orchestration. Trigger: orchestra.');
+
+    const zHandler = createMcpHandler({ hostScope: 'zcode', env });
+    const zRes = await zHandler.handleRequest({
+      jsonrpc: '2.0',
+      id: 601,
+      method: 'tools/call',
+      params: { name: 'orchestra_skill_route', arguments: { query: 'orchestra', root: proj } },
+    });
+    assert.equal(zRes.result.isError, false);
+    const zData = JSON.parse(zRes.result.content[0].text);
+    assert.ok(zData.catalogFile.endsWith('skill-catalog.zcode.json'));
+    assert.match(zData.subtasks[0].primary.skillMdPath.replace(/\\/g, '/'), /\.zcode\/plugin-workspace\/orchestra-kit\/skills\/orchestra-kit\/SKILL\.md$/);
+
+    const aHandler = createMcpHandler({ hostScope: 'antigravity', env });
+    const aRes = await aHandler.handleRequest({
+      jsonrpc: '2.0',
+      id: 602,
+      method: 'tools/call',
+      params: { name: 'orchestra_skill_route', arguments: { query: 'orchestra', root: proj } },
+    });
+    assert.equal(aRes.result.isError, false);
+    const aData = JSON.parse(aRes.result.content[0].text);
+    assert.ok(aData.catalogFile.endsWith('skill-catalog.antigravity.json'));
+    assert.match(aData.subtasks[0].primary.skillMdPath.replace(/\\/g, '/'), /\.gemini\/config\/plugins\/orchestra-kit\/skills\/orchestra-kit\/SKILL\.md$/);
   });
 });

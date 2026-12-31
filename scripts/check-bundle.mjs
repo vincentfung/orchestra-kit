@@ -205,6 +205,136 @@ function checkContent(root, errors) {
   }
 }
 
+function maskStringsAndCommentsPreserveLines(src) {
+  let code = '';
+  let noComments = '';
+  let i = 0;
+  let quote = '';
+  while (i < src.length) {
+    const ch = src[i];
+    const next = src[i + 1];
+    if (quote) {
+      noComments += ch;
+      code += ch === '\n' ? '\n' : ' ';
+      if (ch === '\\' && i + 1 < src.length) {
+        noComments += next;
+        code += next === '\n' ? '\n' : ' ';
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = '';
+      i += 1;
+      continue;
+    }
+    if (ch === '\'' || ch === '"' || ch === '`') {
+      quote = ch;
+      noComments += ch;
+      code += ' ';
+      i += 1;
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      while (i < src.length && src[i] !== '\n') {
+        code += ' ';
+        noComments += ' ';
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      code += '  ';
+      noComments += '  ';
+      while (i < src.length && !(src[i] === '*' && src[i + 1] === '/')) {
+        if (src[i] === '\n') {
+          code += '\n';
+          noComments += '\n';
+        } else {
+          code += ' ';
+          noComments += ' ';
+        }
+        i += 1;
+      }
+      code += '  ';
+      noComments += '  ';
+      i += 2;
+      continue;
+    }
+    code += ch;
+    noComments += ch;
+    i += 1;
+  }
+  return { code, noComments };
+}
+
+function extractCallBlock(src, openParenIdx) {
+  let depth = 1;
+  let i = openParenIdx + 1;
+  let quote = '';
+  while (i < src.length && depth > 0) {
+    const ch = src[i];
+    const next = src[i + 1];
+    if (quote) {
+      if (ch === '\\' && i + 1 < src.length) {
+        i += 2;
+        continue;
+      }
+      if (ch === quote) quote = '';
+      i += 1;
+      continue;
+    }
+    if (ch === '\'' || ch === '"' || ch === '`') {
+      quote = ch;
+      i += 1;
+      continue;
+    }
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth -= 1;
+    else if (ch === '/' && next === '/') {
+      while (i < src.length && src[i] !== '\n') i += 1;
+      continue;
+    }
+    i += 1;
+  }
+  return src.slice(openParenIdx, i);
+}
+
+const CHILD_PROCESS_IMPORT_RE = /(?:from\s+['"](?:node:)?child_process['"]|require\(\s*['"](?:node:)?child_process['"]\s*\))/;
+const SUBPROCESS_CALL_RE = /(?<![.\w$])(spawn|spawnSync|execFile|execFileSync|exec|execSync)\s*\(/g;
+const FORBIDDEN_CONSOLE_RE = /\b(?:wt\.exe|conhost\.exe)\b|['"]\/k['"]/i;
+
+export function checkSilentSubprocesses(root = path.resolve(HERE, '..'), errors = []) {
+  for (const file of walk(root)) {
+    if (!/\.(?:mjs|js|cjs)$/i.test(file)) continue;
+    const r = rel(root, file);
+    if (r.startsWith('tests/fixtures/')) continue;
+    const raw = fs.readFileSync(file, 'utf8');
+    if (!CHILD_PROCESS_IMPORT_RE.test(raw)) continue;
+    const { code, noComments } = maskStringsAndCommentsPreserveLines(raw);
+    SUBPROCESS_CALL_RE.lastIndex = 0;
+    let match;
+    while ((match = SUBPROCESS_CALL_RE.exec(code)) !== null) {
+      const fnName = match[1];
+      const before = code.slice(Math.max(0, match.index - 24), match.index);
+      if (/(?:\bfunction|\bimport|\bexport)\s+$/.test(before)) continue;
+      const openIdx = noComments.indexOf('(', match.index);
+      if (openIdx === -1) continue;
+      const callBlock = extractCallBlock(noComments, openIdx);
+      const line = code.slice(0, match.index).split('\n').length;
+      if (!/\bwindowsHide\s*:\s*true\b/.test(callBlock)) {
+        errors.push(`${r}:${line}: ${fnName}() must specify windowsHide: true (silent background execution policy)`);
+      }
+      if (/\bshell\s*:\s*true\b/.test(callBlock)) {
+        errors.push(`${r}:${line}: ${fnName}() must not use shell: true (prevents Windows console popups)`);
+      }
+      if (FORBIDDEN_CONSOLE_RE.test(callBlock)) {
+        errors.push(`${r}:${line}: ${fnName}() uses forbidden interactive console launcher`);
+      }
+    }
+  }
+  return errors;
+}
+
 export function runChecks(root = path.resolve(HERE, '..')) {
   const errors = [];
   checkManifests(root, errors);
@@ -213,6 +343,7 @@ export function runChecks(root = path.resolve(HERE, '..')) {
   checkSkills(root, errors, license);
   checkAgents(root, errors);
   checkContent(root, errors);
+  checkSilentSubprocesses(root, errors);
   return errors;
 }
 

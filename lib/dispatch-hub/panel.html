@@ -2589,7 +2589,7 @@ html[data-theme="light"] { --st-cat-episode: #0369a1; }
     var d = ov && ov.sessionDigest;
     var ss = ov && ov.sessionSummary;
     if (!openState.memory || !d || !ss || memState.aiBusy) return;
-    if (d.mode !== 'local' || !d.aiAvailable || d.inFlight) return;
+    if (d.mode !== 'local' || !d.aiAvailable || d.inFlight || d.aiCoolingDown) return;
     var hasData = (ss.capturedEntries && ss.capturedEntries.length > 0) || ss.userTurns > 0 || ss.completedSteps > 0;
     if (!hasData) return;
     var autoKey = (ss.sessionId || '') + '|' + (d.contentHash || '');

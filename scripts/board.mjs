@@ -7,7 +7,7 @@
 //   node scripts/board.mjs add --title "t" [--role worker] [--tier standard] [--deps T1,T2] [--files a,b/] [--done-when "cmd"] [--subtasks "a|b|c"]
 //   node scripts/board.mjs start <id> [--owner name] [--force]
 //   node scripts/board.mjs update <id> [--status s] [--note "t"] [--owner name] [--subtasks "a|b"]
-//   node scripts/board.mjs subtask <taskId> (--add "title" [--status s] | --id <S1> [--status s] [--title "t"])
+//   node scripts/board.mjs subtask <taskId> (--subtasks "a|b" [--status s] | --add "title" [--status s] | --id <S1> [--status s] [--title "t"])
 //   node scripts/board.mjs list [--json]
 //   node scripts/board.mjs check
 //
@@ -236,7 +236,7 @@ export function run(argv, { cwd = process.cwd(), env = process.env, out = (s) =>
 
   try {
     if (!cmd || flags.help) {
-      out('usage: board.mjs <init|add|start|update|list|check> [options]');
+      out('usage: board.mjs <init|add|start|update|subtask|list|check> [options]');
       return cmd ? 0 : 1;
     }
     if (cmd === 'init') {
@@ -321,6 +321,71 @@ export function run(argv, { cwd = process.cwd(), env = process.env, out = (s) =>
       const task = board.tasks.find((t) => t.id === id);
       if (!task) return fail(`unknown card: ${id ?? '(missing id)'}`);
       if (!Array.isArray(task.subtasks)) task.subtasks = [];
+      if (typeof flags.subtasks === 'string' && flags.subtasks.trim()) {
+        const defaultStatus = typeof flags.status === 'string' ? flags.status.toLowerCase() : 'todo';
+        if (!SUBTASK_STATUSES.has(defaultStatus)) return fail(`invalid subtask status: ${flags.status}`);
+        const trimmed = flags.subtasks.trim();
+        let batchItems = null;
+        if (trimmed.startsWith('[')) {
+          try {
+            const parsed = JSON.parse(trimmed);
+            if (Array.isArray(parsed)) batchItems = parsed;
+          } catch {
+            // fall through to pipe-delimited parsing
+          }
+        }
+        let applied = 0;
+        if (batchItems) {
+          for (let i = 0; i < batchItems.length && applied < 20; i += 1) {
+            const item = batchItems[i];
+            if (typeof item === 'string' && item.trim()) {
+              task.subtasks.push({
+                id: nextSubtaskId(task.subtasks),
+                title: item.trim(),
+                status: defaultStatus,
+                updatedAt: now,
+              });
+              applied += 1;
+            } else if (item && typeof item === 'object' && typeof item.title === 'string' && item.title.trim()) {
+              const itemStatus = typeof item.status === 'string' && SUBTASK_STATUSES.has(item.status.toLowerCase())
+                ? item.status.toLowerCase()
+                : defaultStatus;
+              const rawId = typeof item.id === 'string' ? item.id.trim() : '';
+              const existing = rawId ? task.subtasks.find((s) => s.id === rawId) : null;
+              if (existing) {
+                existing.title = item.title.trim();
+                existing.status = itemStatus;
+                existing.updatedAt = now;
+              } else {
+                task.subtasks.push({
+                  id: rawId ? sanitizeId(rawId, nextSubtaskId(task.subtasks)) : nextSubtaskId(task.subtasks),
+                  title: item.title.trim(),
+                  status: itemStatus,
+                  updatedAt: now,
+                });
+              }
+              applied += 1;
+            }
+          }
+        } else {
+          const titles = trimmed.split('|').map((s) => s.trim()).filter(Boolean).slice(0, 20);
+          for (const title of titles) {
+            task.subtasks.push({
+              id: nextSubtaskId(task.subtasks),
+              title,
+              status: defaultStatus,
+              updatedAt: now,
+            });
+            applied += 1;
+          }
+        }
+        if (applied === 0) return fail('subtask --subtasks requires at least one valid item');
+        task.updatedAt = now;
+        saveBoard(file, board);
+        publish(board, flags, env, cwd);
+        out(asJson ? JSON.stringify(task) : `${task.id} +${applied} subtasks`);
+        return 0;
+      }
       if (typeof flags.add === 'string' && flags.add.trim()) {
         const st = typeof flags.status === 'string' ? flags.status.toLowerCase() : 'todo';
         if (!SUBTASK_STATUSES.has(st)) return fail(`invalid subtask status: ${flags.status}`);
@@ -355,7 +420,7 @@ export function run(argv, { cwd = process.cwd(), env = process.env, out = (s) =>
         out(asJson ? JSON.stringify(task) : `${task.id}.${sub.id} ${sub.status}`);
         return 0;
       }
-      return fail('subtask needs --add "<title>" or --id <S1>');
+      return fail('subtask needs --subtasks "<a|b>", --add "<title>", or --id <S1>');
     }
     return fail(`unknown command: ${cmd}`);
   } catch (e) {

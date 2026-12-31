@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // Hard minimum shared by every script in these skills. Recommended: 24.
 export const MIN_NODE_MAJOR = 22;
@@ -23,6 +23,9 @@ export const CATALOG_JSON = 'skill-catalog.json';
 export const CATALOG_MD = 'skill-catalog.md';
 export const CONFIG_FILE = 'skill-catalog-config.json';
 export const OVERRIDES_FILE = 'skill-routing-overrides.json';
+
+const HOST_SCOPE_RE = /^[a-z0-9._-]+$/;
+const SELF_SKILLS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const KEY_PAT = /\b([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:API_KEY|TOKEN|APP_SECRET|SECRET_KEY|APPKEY|ACCESS_KEY))\b/g;
 const KEY_IGNORE = new Set(['PAGE_TOKEN', 'NEXT_TOKEN', 'CSRF_TOKEN', 'SESSION_TOKEN', 'ACCESS_TOKEN']);
@@ -57,11 +60,11 @@ const SPLIT_RE = /\s*(?:\band\s+then\b|\bthen\b|\band\s+also\b|\bplus\b|\u4ee5\u
 export const USAGE = `skill-catalog.mjs - host-adaptive skill scanner, catalog cache, and subtask router.
 
 Usage:
-  skill-catalog.mjs ensure       [--root <project>] [--refresh] [--max-age-hours <n>] [--extra-root <dir>] [--json]
-  skill-catalog.mjs scan         [--root <project>] [--extra-root <dir>] [--json]
-  skill-catalog.mjs status       [--root <project>] [--json]
-  skill-catalog.mjs list         [--category <cat>] [--availability <active|host-available|extra-available|all>] [--json]
-  skill-catalog.mjs route        --query "<text>" [--subtasks "a|b"] [--top <n>] [--root <project>] [--extra-root <dir>] [--json]
+  skill-catalog.mjs ensure       [--host <scope>] [--root <project>] [--refresh] [--max-age-hours <n>] [--extra-root <dir>] [--json]
+  skill-catalog.mjs scan         [--host <scope>] [--root <project>] [--extra-root <dir>] [--json]
+  skill-catalog.mjs status       [--host <scope>] [--root <project>] [--json]
+  skill-catalog.mjs list         [--host <scope>] [--category <cat>] [--availability <active|host-available|extra-available|all>] [--json]
+  skill-catalog.mjs route        [--host <scope>] --query "<text>" [--subtasks "a|b"] [--top <n>] [--root <project>] [--extra-root <dir>] [--json]
   skill-catalog.mjs import-rules --from <routing-index.md> [--out <overrides.json>] [--json]
   skill-catalog.mjs config-roots (--show | --add <dir> | --remove <dir>) [--json]
 
@@ -81,6 +84,189 @@ export function homeDir(env = process.env) {
 export function stateDir(env = process.env) {
   if (env.ORCHESTRA_KIT_HOME) return path.resolve(env.ORCHESTRA_KIT_HOME);
   return path.join(homeDir(env), '.orchestra-kit');
+}
+
+export function detectHostScope(env = process.env, explicitHost = '') {
+  const raw = String(explicitHost || env.ORCHESTRA_KIT_HOST_SCOPE || '').trim().toLowerCase();
+  if (raw && HOST_SCOPE_RE.test(raw)) return raw;
+  if (env.ZCODE_HOME || env.ZCODE_PROJECT_DIR || env.ZCODE_SESSION_ID) return 'zcode';
+  if (env.CODEX_HOME || env.CODEX_THREAD_ID || env.CODEX_SANDBOX) return 'codex';
+  if (env.DSH_HOME || env.DSH_PROFILE || env.DSH_SESSION_ID) return 'dsh';
+  if (env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT) return 'claude';
+  if (env.ANTIGRAVITY_AGENT || env.ANTIGRAVITY_CONVERSATION_ID || env.ANTIGRAVITY_LS_ADDRESS) return 'antigravity';
+  return '';
+}
+
+export function catalogPathsForHost(dir, hostScope = '') {
+  const raw = String(hostScope || '').trim().toLowerCase();
+  const safe = raw && HOST_SCOPE_RE.test(raw) ? raw : '';
+  if (safe) {
+    return {
+      jsonFile: path.join(dir, `skill-catalog.${safe}.json`),
+      mdFile: path.join(dir, `skill-catalog.${safe}.md`),
+    };
+  }
+  return {
+    jsonFile: path.join(dir, CATALOG_JSON),
+    mdFile: path.join(dir, CATALOG_MD),
+  };
+}
+
+function isPathInside(targetPath, parentDir) {
+  if (!targetPath || !parentDir) return false;
+  let target = path.resolve(targetPath);
+  let parent = path.resolve(parentDir);
+  if (process.platform === 'win32') {
+    target = target.toLowerCase();
+    parent = parent.toLowerCase();
+  }
+  const rel = path.relative(parent, target);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+function compareSemverDesc(a, b) {
+  const pa = String(a).split(/[^0-9]+/).filter(Boolean).map(Number);
+  const pb = String(b).split(/[^0-9]+/).filter(Boolean).map(Number);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    const da = pa[i] ?? 0;
+    const db = pb[i] ?? 0;
+    if (da !== db) return db - da;
+  }
+  return String(b).localeCompare(String(a));
+}
+
+function listCachePluginSkillDirs(cacheRoot, tierPrefix) {
+  const found = [];
+  if (!isDir(cacheRoot)) return found;
+  try {
+    for (const mkt of fs.readdirSync(cacheRoot, { withFileTypes: true })) {
+      if (!mkt.isDirectory() && !mkt.isSymbolicLink()) continue;
+      const mktDir = path.join(cacheRoot, mkt.name);
+      let plugins = [];
+      try { plugins = fs.readdirSync(mktDir, { withFileTypes: true }); } catch { continue; }
+      for (const plugin of plugins) {
+        if (!plugin.isDirectory() && !plugin.isSymbolicLink()) continue;
+        const pluginDir = path.join(mktDir, plugin.name);
+        let vers = [];
+        try {
+          vers = fs.readdirSync(pluginDir, { withFileTypes: true })
+            .filter((e) => e.isDirectory() || e.isSymbolicLink())
+            .map((e) => e.name)
+            .sort(compareSemverDesc);
+        } catch {
+          continue;
+        }
+        const directSkills = path.join(pluginDir, 'skills');
+        if (vers.length > 0) {
+          for (const ver of vers) {
+            const verSkills = path.join(pluginDir, ver, 'skills');
+            if (isDir(verSkills)) {
+              found.push({ path: verSkills, sourceTier: `${tierPrefix}:${plugin.name}` });
+              break;
+            }
+          }
+        } else if (isDir(directSkills)) {
+          found.push({ path: directSkills, sourceTier: `${tierPrefix}:${plugin.name}` });
+        }
+      }
+    }
+  } catch {
+    // fail open if cache dir unreadable
+  }
+  return found;
+}
+
+function discoverHostPluginSkillDirs(host, home, env = process.env) {
+  const found = [];
+  const safeAdd = (dir, sourceTier) => {
+    if (dir && isDir(dir)) found.push({ path: dir, sourceTier });
+  };
+  try {
+    if (host === 'antigravity') {
+      const disabledPlugins = readDisabledPlugins(home);
+      const pluginsRoot = path.join(home, '.gemini', 'config', 'plugins');
+      if (isDir(pluginsRoot)) {
+        const cfgPlugins = readJsonSafe(path.join(home, '.gemini', 'config', 'config.json'), {})?.plugins;
+        for (const entry of fs.readdirSync(pluginsRoot, { withFileTypes: true })) {
+          if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+          if (disabledPlugins.has(entry.name)) continue;
+          const manifest = readJsonSafe(path.join(pluginsRoot, entry.name, 'plugin.json'), null);
+          if (manifest?.disabled === true && !cfgPlugins?.[entry.name]?.enabled) continue;
+          safeAdd(path.join(pluginsRoot, entry.name, 'skills'), `plugin:${entry.name}`);
+        }
+      }
+    } else if (host === 'zcode') {
+      const zHome = env.ZCODE_HOME ? path.resolve(env.ZCODE_HOME) : path.join(home, '.zcode');
+      const wsDir = path.join(zHome, 'plugin-workspace');
+      if (isDir(wsDir)) {
+        for (const entry of fs.readdirSync(wsDir, { withFileTypes: true })) {
+          if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+          safeAdd(path.join(wsDir, entry.name, 'skills'), `plugin:${entry.name}`);
+        }
+      }
+      const reg = readJsonSafe(path.join(zHome, 'cli', 'plugins', 'installed_plugins.json'), null);
+      const pluginsObj = reg?.plugins && typeof reg.plugins === 'object' ? reg.plugins : {};
+      for (const [key, list] of Object.entries(pluginsObj)) {
+        const pluginName = key.split('@')[0] || key;
+        const items = Array.isArray(list) ? list : [list];
+        for (const item of items) {
+          if (item && typeof item.installPath === 'string') {
+            safeAdd(path.join(item.installPath, 'skills'), `plugin:${pluginName}`);
+          }
+        }
+      }
+    } else if (host === 'codex') {
+      const codexHome = env.CODEX_HOME ? path.resolve(env.CODEX_HOME) : path.join(home, '.codex');
+      found.push(...listCachePluginSkillDirs(path.join(codexHome, 'plugins', 'cache'), 'plugin'));
+      const localPlugins = path.join(home, 'plugins');
+      if (isDir(localPlugins)) {
+        for (const entry of fs.readdirSync(localPlugins, { withFileTypes: true })) {
+          if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+          safeAdd(path.join(localPlugins, entry.name, 'skills'), `plugin:${entry.name}`);
+        }
+      }
+    } else if (host === 'dsh') {
+      const dshHome = env.DSH_HOME ? path.resolve(env.DSH_HOME) : path.join(home, '.dsh');
+      const profilesDir = path.join(dshHome, 'profiles');
+      if (isDir(profilesDir)) {
+        const activeProf = env.DSH_PROFILE ? String(env.DSH_PROFILE).trim() : '';
+        const profiles = fs.readdirSync(profilesDir, { withFileTypes: true })
+          .filter((e) => e.isDirectory() || e.isSymbolicLink())
+          .map((e) => e.name)
+          .sort((a, b) => (a === activeProf ? -1 : b === activeProf ? 1 : a.localeCompare(b)));
+        for (const prof of profiles) {
+          const nmDir = path.join(profilesDir, prof, 'node_modules');
+          if (!isDir(nmDir)) continue;
+          try {
+            for (const entry of fs.readdirSync(nmDir, { withFileTypes: true })) {
+              if (!entry.name.startsWith('dsh-plugin-')) continue;
+              if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+              safeAdd(path.join(nmDir, entry.name, 'skills'), `plugin:${entry.name}`);
+            }
+          } catch {
+            // ignore unreadable profile node_modules
+          }
+        }
+      }
+    } else if (host === 'claude') {
+      found.push(...listCachePluginSkillDirs(path.join(home, '.claude', 'plugins', 'cache'), 'plugin'));
+    } else if (host === 'workbuddy') {
+      found.push(...listCachePluginSkillDirs(path.join(home, '.workbuddy', 'plugins', 'cache'), 'plugin'));
+    } else if (host === 'cursor') {
+      const localDir = path.join(home, '.cursor', 'plugins', 'local');
+      if (isDir(localDir)) {
+        for (const entry of fs.readdirSync(localDir, { withFileTypes: true })) {
+          if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+          safeAdd(path.join(localDir, entry.name, 'skills'), `plugin:${entry.name}`);
+        }
+      }
+      found.push(...listCachePluginSkillDirs(path.join(home, '.cursor', 'plugins', 'cache'), 'plugin'));
+    }
+  } catch {
+    // fail open if host plugin directory unreadable
+  }
+  return found;
 }
 
 export function readJsonSafe(file, fallback = null) {
@@ -179,11 +365,11 @@ function readDisabledPlugins(home) {
   return out;
 }
 
-export function discoverSkillRoots({ root = process.cwd(), env = process.env, extraRoots = [] } = {}) {
+export function discoverSkillRoots({ root = process.cwd(), env = process.env, extraRoots = [], hostScope = '' } = {}) {
   const projectRoot = path.resolve(root);
   const home = homeDir(env);
   const cfg = readConfig(env);
-  const disabledPlugins = readDisabledPlugins(home);
+  const activeHost = detectHostScope(env, hostScope);
   const roots = [];
   const seen = new Set();
 
@@ -201,57 +387,83 @@ export function discoverSkillRoots({ root = process.cwd(), env = process.env, ex
     addRoot(path.join(projectRoot, sub), 'workspace', 'active', 1);
   }
 
-  // 2. Antigravity installed plugins (each plugin's skills/)
-  const pluginsRoot = path.join(home, '.gemini', 'config', 'plugins');
-  if (isDir(pluginsRoot)) {
-    try {
-      for (const entry of fs.readdirSync(pluginsRoot, { withFileTypes: true })) {
-        if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-        if (disabledPlugins.has(entry.name)) continue;
-        const manifest = readJsonSafe(path.join(pluginsRoot, entry.name, 'plugin.json'), null);
-        if (manifest?.disabled === true && !disabledPlugins.has(`__enable_${entry.name}`)) {
-          // If config.json has no explicit entry and plugin ships disabled, skip it.
-          const cfgPlugins = readJsonSafe(path.join(home, '.gemini', 'config', 'config.json'), {})?.plugins;
-          if (!cfgPlugins?.[entry.name]?.enabled) continue;
-        }
-        const skillsDir = path.join(pluginsRoot, entry.name, 'skills');
-        if (isDir(skillsDir)) addRoot(skillsDir, `plugin:${entry.name}`, 'active', 2);
-      }
-    } catch {
-      // Handled gracefully if plugins dir unreadable
+  // 2. Active host plugins (prefer the running plugin's own skills/, then active host plugin dirs)
+  if (env.ORCHESTRA_KIT_PLUGIN_ROOT) {
+    const explicitSkills = path.join(path.resolve(env.ORCHESTRA_KIT_PLUGIN_ROOT), 'skills');
+    if (isDir(explicitSkills)) addRoot(explicitSkills, 'plugin:orchestra-kit', 'active', 2);
+  } else if (isDir(SELF_SKILLS_DIR) && isPathInside(SELF_SKILLS_DIR, home)) {
+    addRoot(SELF_SKILLS_DIR, 'plugin:orchestra-kit', 'active', 2);
+  }
+
+  if (activeHost && activeHost !== 'antigravity') {
+    for (const p of discoverHostPluginSkillDirs(activeHost, home, env)) {
+      addRoot(p.path, p.sourceTier, 'active', 2);
+    }
+  } else {
+    for (const p of discoverHostPluginSkillDirs('antigravity', home, env)) {
+      addRoot(p.path, p.sourceTier, 'active', 2);
     }
   }
 
-  // 3. Antigravity user global skills
-  addRoot(path.join(home, '.gemini', 'config', 'skills'), 'agy-user', 'active', 3);
+  // 3. Active host user global skills
+  if (!activeHost || activeHost === 'antigravity') {
+    addRoot(path.join(home, '.gemini', 'config', 'skills'), 'agy-user', 'active', 3);
+  } else {
+    const hostUserDirs = {
+      zcode: [env.ZCODE_HOME ? path.join(env.ZCODE_HOME, 'skills') : '', path.join(home, '.zcode', 'skills')],
+      codex: [env.CODEX_HOME ? path.join(env.CODEX_HOME, 'skills') : '', path.join(home, '.codex', 'skills')],
+      dsh: [env.DSH_HOME ? path.join(env.DSH_HOME, 'skills') : '', path.join(home, '.dsh', 'skills')],
+      claude: [path.join(home, '.claude', 'skills')],
+      workbuddy: [path.join(home, '.workbuddy', 'skills')],
+      cursor: [path.join(home, '.cursor', 'skills')],
+      kimi: [path.join(home, '.kimi-code', 'skills')],
+      kun: [path.join(home, '.kun', 'skills')],
+    };
+    for (const dir of hostUserDirs[activeHost] || []) {
+      if (dir) addRoot(dir, `${activeHost}-user`, 'active', 3);
+    }
+  }
 
   // 4. Standard cross-agent shared skills (~/.agents/skills)
   addRoot(path.join(home, '.agents', 'skills'), 'agents-shared', 'active', 4);
 
-  // 5. Antigravity builtin + companion coding agent skill directories on this host
-  const hostScope = String(env.ORCHESTRA_KIT_HOST_SCOPE || '').toLowerCase();
-  const inAgy = Boolean(env.ANTIGRAVITY_AGENT || env.ANTIGRAVITY_CONVERSATION_ID || env.ANTIGRAVITY_LS_ADDRESS || hostScope === 'antigravity');
-  const inCodex = Boolean(env.CODEX_HOME || env.CODEX_THREAD_ID || env.CODEX_SANDBOX || hostScope === 'codex');
-  const inZcode = Boolean(env.ZCODE_HOME || env.ZCODE_PROJECT_DIR || env.ZCODE_SESSION_ID || hostScope === 'zcode');
-  const inDsh = Boolean(env.DSH_HOME || env.DSH_PROFILE || env.DSH_SESSION_ID || hostScope === 'dsh');
-  const inClaude = Boolean(env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT || hostScope === 'claude');
+  // 5. Companion hosts & non-active host plugins on this machine (host-available)
+  if (activeHost && activeHost !== 'antigravity') {
+    for (const p of discoverHostPluginSkillDirs('antigravity', home, env)) {
+      addRoot(p.path, p.sourceTier, 'host-available', 5);
+    }
+    addRoot(path.join(home, '.gemini', 'config', 'skills'), 'agy-user', 'host-available', 5);
+  }
 
-  addRoot(path.join(home, '.gemini', 'antigravity', 'builtin', 'skills'), 'agy-builtin', inAgy ? 'active' : 'host-available', 5);
+  const inAgy = activeHost === 'antigravity' || Boolean(env.ANTIGRAVITY_AGENT || env.ANTIGRAVITY_CONVERSATION_ID || env.ANTIGRAVITY_LS_ADDRESS);
+  const inCodex = activeHost === 'codex' || Boolean(env.CODEX_HOME || env.CODEX_THREAD_ID || env.CODEX_SANDBOX);
+  const inZcode = activeHost === 'zcode' || Boolean(env.ZCODE_HOME || env.ZCODE_PROJECT_DIR || env.ZCODE_SESSION_ID);
+  const inDsh = activeHost === 'dsh' || Boolean(env.DSH_HOME || env.DSH_PROFILE || env.DSH_SESSION_ID);
+  const inClaude = activeHost === 'claude' || Boolean(env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT);
+
+  addRoot(
+    path.join(home, '.gemini', 'antigravity', 'builtin', 'skills'),
+    'agy-builtin',
+    inAgy ? 'active' : 'host-available',
+    5,
+  );
   if (env.CODEX_HOME) addRoot(path.join(env.CODEX_HOME, 'skills'), 'codex-user', 'active', 5);
   if (env.ZCODE_HOME) addRoot(path.join(env.ZCODE_HOME, 'skills'), 'zcode-user', 'active', 5);
   if (env.DSH_HOME) addRoot(path.join(env.DSH_HOME, 'skills'), 'dsh-user', 'active', 5);
 
-  for (const [sub, tier, active] of [
+  for (const [sub, tier, isActive] of [
     ['.claude/skills', 'claude-user', inClaude],
     ['.codex/skills', 'codex-user', inCodex],
     ['.zcode/skills', 'zcode-user', inZcode],
     ['.dsh/skills', 'dsh-user', inDsh],
-    ['.workbuddy/skills', 'workbuddy-user', false],
-    ['.cursor/skills', 'cursor-user', false],
+    ['.workbuddy/skills', 'workbuddy-user', activeHost === 'workbuddy'],
+    ['.cursor/skills', 'cursor-user', activeHost === 'cursor'],
+    ['.kimi-code/skills', 'kimi-user', activeHost === 'kimi'],
+    ['.kun/skills', 'kun-user', activeHost === 'kun'],
     ['.grok/skills', 'grok-user', false],
     ['.opencode/skills', 'opencode-user', false],
   ]) {
-    addRoot(path.join(home, sub), tier, active ? 'active' : 'host-available', 5);
+    addRoot(path.join(home, sub), tier, isActive ? 'active' : 'host-available', 5);
   }
 
   // 6. Opt-in extra roots (CLI --extra-root, env SKILL_CATALOG_EXTRA_DIRS / SKILLS_HUB_DIR, config)
@@ -335,8 +547,9 @@ function escapeRe(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-export function scanSkills({ root = process.cwd(), env = process.env, extraRoots = [] } = {}) {
-  const candidateRoots = discoverSkillRoots({ root, env, extraRoots });
+export function scanSkills({ root = process.cwd(), env = process.env, extraRoots = [], hostScope = '' } = {}) {
+  const activeHost = detectHostScope(env, hostScope);
+  const candidateRoots = discoverSkillRoots({ root, env, extraRoots, hostScope: activeHost });
   const scannedRoots = [];
   const unscannedRoots = [];
   const byRealPath = new Map();
@@ -411,6 +624,7 @@ export function scanSkills({ root = process.cwd(), env = process.env, extraRoots
   const skills = [...byName.values()].sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name));
   return {
     schema: SCHEMA,
+    hostScope: activeHost || null,
     scannedAt: new Date().toISOString(),
     projectRoot: path.resolve(root),
     scannedRoots,
@@ -439,6 +653,7 @@ function renderCatalogMarkdown(catalog) {
   const lines = [
     '# Skill Capability Catalog',
     '',
+    ...(catalog.hostScope ? [`- Host scope: ${catalog.hostScope}`] : []),
     `- Scanned at: ${catalog.scannedAt}`,
     `- Project root: ${catalog.projectRoot}`,
     `- Total skills: ${catalog.count}`,
@@ -459,14 +674,15 @@ export function ensureCatalog({
   root = process.cwd(),
   env = process.env,
   extraRoots = [],
+  hostScope = '',
   refresh = false,
   maxAgeHours = DEFAULT_MAX_AGE_HOURS,
 } = {}) {
+  const activeHost = detectHostScope(env, hostScope);
   const dir = stateDir(env);
-  const jsonFile = path.join(dir, CATALOG_JSON);
-  const mdFile = path.join(dir, CATALOG_MD);
-  const candidateRoots = discoverSkillRoots({ root, env, extraRoots });
-  const fp = rootsFingerprint(candidateRoots);
+  const { jsonFile, mdFile } = catalogPathsForHost(dir, activeHost);
+  const candidateRoots = discoverSkillRoots({ root, env, extraRoots, hostScope: activeHost });
+  const fp = `host:${activeHost || 'default'}\n${rootsFingerprint(candidateRoots)}`;
 
   if (!refresh && fs.existsSync(jsonFile)) {
     const cached = readJsonSafe(jsonFile, null);
@@ -478,7 +694,7 @@ export function ensureCatalog({
     }
   }
 
-  const fresh = scanSkills({ root, env, extraRoots });
+  const fresh = scanSkills({ root, env, extraRoots, hostScope: activeHost });
   fresh.fingerprint = fp;
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(jsonFile, `${JSON.stringify(fresh, null, 2)}\n`, 'utf8');
@@ -670,7 +886,7 @@ export function parseArgs(argv) {
   if (!commands.includes(command)) throw new UsageError(`unknown command: ${command}`);
   const opts = { command, root: process.cwd(), extraRoots: [], json: false, refresh: false, top: 3, maxAgeHours: DEFAULT_MAX_AGE_HOURS };
   const valued = {
-    '--root': 'root', '--query': 'query', '--task': 'query', '--subtasks': 'subtasks', '--top': 'top',
+    '--host': 'host', '--root': 'root', '--query': 'query', '--task': 'query', '--subtasks': 'subtasks', '--top': 'top',
     '--max-age-hours': 'maxAgeHours', '--category': 'category', '--availability': 'availability',
     '--from': 'from', '--out': 'out', '--add': 'add', '--remove': 'remove',
   };
@@ -759,12 +975,14 @@ export function main(argv = process.argv.slice(2), env = process.env) {
 
   if (opts.command === 'status') {
     const dir = stateDir(env);
-    const jsonFile = path.join(dir, CATALOG_JSON);
+    const activeHost = detectHostScope(env, opts.host || '');
+    const { jsonFile } = catalogPathsForHost(dir, activeHost);
     const cached = readJsonSafe(jsonFile, null);
     const overrides = loadOverrides(env);
-    const roots = discoverSkillRoots({ root: opts.root, env, extraRoots: opts.extraRoots });
+    const roots = discoverSkillRoots({ root: opts.root, env, extraRoots: opts.extraRoots, hostScope: activeHost });
     const out = {
       ok: true,
+      hostScope: activeHost || null,
       catalogExists: Boolean(cached),
       catalogFile: jsonFile,
       scannedAt: cached?.scannedAt || null,
@@ -783,12 +1001,14 @@ export function main(argv = process.argv.slice(2), env = process.env) {
       root: opts.root,
       env,
       extraRoots: opts.extraRoots,
+      hostScope: opts.host || '',
       refresh: opts.command === 'scan' || opts.refresh,
       maxAgeHours: opts.maxAgeHours,
     });
     if (opts.json || opts.command === 'ensure' || opts.command === 'scan') {
       const summary = {
         ok: true,
+        hostScope: catalog.hostScope,
         cacheHit: catalog.cacheHit,
         scannedAt: catalog.scannedAt,
         count: catalog.count,
@@ -803,7 +1023,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
   }
 
   if (opts.command === 'list') {
-    const catalog = ensureCatalog({ root: opts.root, env, extraRoots: opts.extraRoots });
+    const catalog = ensureCatalog({ root: opts.root, env, extraRoots: opts.extraRoots, hostScope: opts.host || '' });
     let list = catalog.skills;
     if (opts.category) list = list.filter((s) => s.category === opts.category);
     if (opts.availability && opts.availability !== 'all') list = list.filter((s) => s.availability === opts.availability);
@@ -812,7 +1032,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
   }
 
   if (opts.command === 'route') {
-    const catalog = ensureCatalog({ root: opts.root, env, extraRoots: opts.extraRoots, refresh: opts.refresh });
+    const catalog = ensureCatalog({ root: opts.root, env, extraRoots: opts.extraRoots, hostScope: opts.host || '', refresh: opts.refresh });
     const overrides = loadOverrides(env).data;
     const subtasks = opts.subtasks ? opts.subtasks.split('|').map((s) => s.trim()).filter(Boolean) : null;
     const routed = routeQuery({ query: opts.query, subtasks, catalog, overrides, top: opts.top });

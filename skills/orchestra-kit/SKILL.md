@@ -4,7 +4,7 @@ description: Run multi-step work as a small team of bots. Use when a task has se
 license: AGPL-3.0-only OR LicenseRef-OrchestraKit-Commercial (see LICENSE and COMMERCIAL-LICENSE.md)
 compatibility: Written for Antigravity; the method is host-neutral. Helper scripts need Node.js 22 or newer.
 metadata:
-  version: "2.6.0"
+  version: "2.6.1"
 ---
 
 # Orchestra Kit

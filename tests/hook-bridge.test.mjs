@@ -221,6 +221,7 @@ describe('hook-bridge: session-start, post-tool, post-invocation, stop across ho
         input: '{broken json\n',
         encoding: 'utf8',
         env: { ...process.env, ...env },
+        windowsHide: true,
       });
       assert.equal(cli.status, 0);
       assert.equal(cli.stdout.trim(), '{}');
@@ -232,6 +233,7 @@ describe('hook-bridge: session-start, post-tool, post-invocation, stop across ho
       input: JSON.stringify({ session_id: 'dsh-cli-1' }),
       encoding: 'utf8',
       env: { ...process.env, ...env },
+      windowsHide: true,
     });
     assert.equal(cli.status, 0);
     const parsed = JSON.parse(cli.stdout);

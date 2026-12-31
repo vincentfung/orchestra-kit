@@ -397,10 +397,14 @@ function isLocalRemote(remoteUrl) {
   return false;
 }
 
+function nonInteractiveEnv(env = process.env) {
+  return { ...env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' };
+}
+
 export function checkGhAvailable(env = process.env) {
   const ghBin = resolveBinary('gh', env);
   const res = spawnSync(ghBin, ['auth', 'status'], {
-    env,
+    env: nonInteractiveEnv(env),
     encoding: 'utf8',
     timeout: 20_000,
     windowsHide: true,
@@ -461,7 +465,7 @@ export function verifyPrivateRemote(remoteUrl, {
   }
   const ghBin = resolveBinary('gh', env);
   const ghRes = spawnSync(ghBin, ['repo', 'view', slug, '--json', 'isPrivate,owner,viewerPermission'], {
-    env,
+    env: nonInteractiveEnv(env),
     encoding: 'utf8',
     timeout: 25_000,
     windowsHide: true,
@@ -1575,7 +1579,7 @@ export function setupSync({
       };
     }
     const createRes = spawnSync(ghBin, ['repo', 'create', repoCheck.repoName, '--private'], {
-      env,
+      env: nonInteractiveEnv(env),
       encoding: 'utf8',
       timeout: 30_000,
       windowsHide: true,
@@ -1589,7 +1593,7 @@ export function setupSync({
       };
     }
     const viewRes = spawnSync(ghBin, ['repo', 'view', repoCheck.repoName, '--json', 'url,isPrivate'], {
-      env,
+      env: nonInteractiveEnv(env),
       encoding: 'utf8',
       timeout: 25_000,
       windowsHide: true,

@@ -44,7 +44,12 @@ export function buildSessionStartOutput(stdinText = '', env = process.env) {
       }
     }
 
-    const catalogPath = path.join(resolveStateDir(env), 'skill-catalog.json');
+    const stateDir = resolveStateDir(env);
+    const rawHost = String(env.ORCHESTRA_KIT_HOST_SCOPE || '').trim().toLowerCase();
+    const hostScope = /^[a-z0-9._-]+$/.test(rawHost) ? rawHost : '';
+    const scopedCatalog = hostScope ? path.join(stateDir, `skill-catalog.${hostScope}.json`) : '';
+    const legacyCatalog = path.join(stateDir, 'skill-catalog.json');
+    const catalogPath = scopedCatalog && fs.existsSync(scopedCatalog) ? scopedCatalog : legacyCatalog;
     if (fs.existsSync(catalogPath)) {
       try {
         const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8'));

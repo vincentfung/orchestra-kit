@@ -952,7 +952,7 @@ export function parseArgs(argv) {
 export function main(argv = process.argv.slice(2), env = process.env) {
   if (argv[0] === 'sync') {
     const syncScript = path.join(path.dirname(fileURLToPath(import.meta.url)), 'memory-sync.mjs');
-    const res = spawnSync(process.execPath, [syncScript, ...argv.slice(1)], { env, stdio: 'inherit' });
+    const res = spawnSync(process.execPath, [syncScript, ...argv.slice(1)], { env, stdio: 'inherit', windowsHide: true });
     return res.status ?? 1;
   }
   let opts;

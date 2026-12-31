@@ -2,6 +2,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   buildLocalDigest,
   buildSummaryPrompt,
@@ -164,5 +165,75 @@ describe('memory-summary engine', () => {
 
     const list = detectSummaryProviders(env, { home: path.join(tmp, 'multi-prov') });
     assert.deepEqual(list.map((p) => p.cli), ['claude', 'codex']);
+  });
+
+  test('cools down failing providers to stop repeated timeout storms and clears on force retry or expiry', async () => {
+    const home = path.join(tmp, 'home-cooldown');
+    const { curatedItems, sessionSummary } = sampleContext();
+    let clock = 1_700_000_000_000;
+    let calls = 0;
+    let shouldFail = true;
+    const svc = createSummaryService({
+      home,
+      now: () => clock,
+      providerCooldownMs: 60_000,
+      runner: async () => {
+        calls += 1;
+        if (shouldFail) throw new Error('AI summary timed out');
+        return JSON.stringify({
+          recordedToMemory: [{ topic: 'Recovered', detail: 'OK', scope: 'inbox', sourceIds: [] }],
+          crossAgentGuidance: [],
+          userProfile: { roleTags: [], establishedPreferences: [], sessionSignals: [] },
+        });
+      },
+    });
+
+    const first = await svc.generateAiDigest(sessionSummary, curatedItems);
+    assert.equal(first.ok, false);
+    assert.equal(first.fallback, true);
+    assert.equal(first.digest.aiCoolingDown, true);
+    assert.equal(calls, 1);
+    assert.equal(svc.getDigest(sessionSummary, curatedItems).aiCoolingDown, true);
+
+    // Mutated contentHash still short-circuits during cooldown (no retry storm)
+    const mutated = { ...sessionSummary, completedSteps: 99 };
+    const skipped = await svc.generateAiDigest(mutated, curatedItems);
+    assert.equal(skipped.ok, false);
+    assert.equal(skipped.fallback, true);
+    assert.equal(skipped.cooldown, true);
+    assert.ok(skipped.retryAfterMs > 0 && skipped.retryAfterMs <= 60_000);
+    assert.equal(calls, 1);
+
+    // Explicit force retry bypasses cooldown and clears it on success
+    shouldFail = false;
+    const forced = await svc.generateAiDigest(mutated, curatedItems, { force: true });
+    assert.equal(forced.ok, true);
+    assert.equal(forced.digest.mode, 'ai');
+    assert.equal(forced.digest.aiCoolingDown, false);
+    assert.equal(calls, 2);
+
+    // Fail again, then verify cooldown expires naturally after providerCooldownMs
+    shouldFail = true;
+    const failAgain = await svc.generateAiDigest({ ...mutated, completedSteps: 100 }, curatedItems);
+    assert.equal(failAgain.ok, false);
+    assert.equal(calls, 3);
+    clock += 61_000;
+    shouldFail = false;
+    const recovered = await svc.generateAiDigest({ ...mutated, completedSteps: 101 }, curatedItems);
+    assert.equal(recovered.ok, true);
+    assert.equal(recovered.digest.mode, 'ai');
+    assert.equal(calls, 4);
+  });
+
+  test('guards all Windows taskkill spawn calls with windowsHide: true', () => {
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    for (const rel of ['lib/dispatch-hub/memory-summary.mjs', 'scripts/run-external.mjs']) {
+      const src = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
+      const matches = [...src.matchAll(/spawnSync\(\s*['"]taskkill['"][\s\S]{0,220}?\}\s*\)/g)];
+      assert.ok(matches.length >= 1, `expected taskkill call in ${rel}`);
+      for (const m of matches) {
+        assert.match(m[0], /windowsHide:\s*true/, `missing windowsHide: true in ${rel}: ${m[0]}`);
+      }
+    }
   });
 });

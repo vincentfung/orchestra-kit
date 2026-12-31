@@ -101,9 +101,9 @@ export function openBrowserUrl(url, { env = process.env, opener = null } = {}) {
         windowsHide: true,
       });
     } else if (process.platform === 'darwin') {
-      child = spawn('open', [safeUrl], { detached: true, stdio: 'ignore' });
+      child = spawn('open', [safeUrl], { detached: true, stdio: 'ignore', windowsHide: true });
     } else {
-      child = spawn('xdg-open', [safeUrl], { detached: true, stdio: 'ignore' });
+      child = spawn('xdg-open', [safeUrl], { detached: true, stdio: 'ignore', windowsHide: true });
     }
     child.on?.('error', () => {});
     child.unref?.();
@@ -276,7 +276,7 @@ export async function ensureHostPanel({
   autoOpen = false,
   verifyWaitMs = 0,
   opener = null,
-  version = env.ORCHESTRA_KIT_PANEL_VERSION || '2.6.0',
+  version = env.ORCHESTRA_KIT_PANEL_VERSION || '2.6.1',
 } = {}) {
   const scope = sanitizeId(String(hostScope || env.ORCHESTRA_KIT_HOST_SCOPE || 'agent').toLowerCase(), 'agent');
   const waitMs = Number.isFinite(Number(verifyWaitMs)) ? Math.max(0, Math.trunc(Number(verifyWaitMs))) : 0;

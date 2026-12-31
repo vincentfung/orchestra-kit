@@ -119,7 +119,7 @@ export function build(opts = {}) {
   const errors = runChecks(root);
   if (errors.length) throw new Error(`checks failed:\n${errors.join('\n')}`);
   if (!opts.skipTests) {
-    const r = spawnSync(process.execPath, ['--test', 'tests/*.test.mjs'], { cwd: root, stdio: 'inherit' });
+    const r = spawnSync(process.execPath, ['--test', 'tests/*.test.mjs'], { cwd: root, stdio: 'inherit', windowsHide: true });
     if (r.status !== 0) throw new Error(`tests failed with exit code ${r.status}`);
   }
 

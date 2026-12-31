@@ -34,10 +34,10 @@ after(() => removeDir(tmp));
 function initBareRemote(name) {
   const bareDir = path.join(tmp, 'remotes', `${name}.git`);
   fs.mkdirSync(bareDir, { recursive: true });
-  const init = spawnSync('git', ['init', '--bare', '-b', 'main'], { cwd: bareDir, encoding: 'utf8' });
+  const init = spawnSync('git', ['init', '--bare', '-b', 'main'], { cwd: bareDir, encoding: 'utf8', windowsHide: true });
   if (init.status !== 0) {
-    spawnSync('git', ['init', '--bare'], { cwd: bareDir, encoding: 'utf8' });
-    spawnSync('git', ['symbolic-ref', 'HEAD', 'refs/heads/main'], { cwd: bareDir, encoding: 'utf8' });
+    spawnSync('git', ['init', '--bare'], { cwd: bareDir, encoding: 'utf8', windowsHide: true });
+    spawnSync('git', ['symbolic-ref', 'HEAD', 'refs/heads/main'], { cwd: bareDir, encoding: 'utf8', windowsHide: true });
   }
   return bareDir;
 }

@@ -414,6 +414,7 @@ describe('GitHub Device Flow authorization & anti-abuse guards', () => {
     const child = spawn(process.execPath, [MCP_SERVER, '--host', 'codex'], {
       env: dev.env,
       stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
     });
     let buf = '';
     const pending = new Map();

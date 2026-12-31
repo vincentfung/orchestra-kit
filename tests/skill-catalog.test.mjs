@@ -149,4 +149,35 @@ describe('skill-catalog: host-adaptive discovery & routing', () => {
     assert.equal(catalogMain(['import-rules', '--from', rulesFile, '--json'], env), 0);
     assert.equal(catalogMain(['config-roots', '--add', tmp, '--json'], env), 0);
   });
+
+  test('isolates plugin skill resolution and catalog cache files per host scope', () => {
+    const home = path.join(tmp, 'home-host-iso');
+    const repo = path.join(tmp, 'repo-host-iso');
+    const state = path.join(tmp, 'state-host-iso');
+    fs.mkdirSync(repo, { recursive: true });
+
+    writeSkill(path.join(home, '.gemini', 'config', 'plugins', 'orchestra-kit', 'skills'), 'orchestra-kit', 'Antigravity plugin copy. Trigger: orchestra.');
+    writeSkill(path.join(home, '.zcode', 'plugin-workspace', 'orchestra-kit', 'skills'), 'orchestra-kit', 'ZCode plugin copy. Trigger: orchestra.');
+    writeSkill(path.join(home, '.gemini', 'config', 'skills'), 'agy-only-tool', 'Only installed in Antigravity user dir. Trigger: agyonly.');
+
+    const zEnv = { HOME: home, ORCHESTRA_KIT_HOME: state, ORCHESTRA_KIT_HOST_SCOPE: 'zcode' };
+    const zCat = ensureCatalog({ root: repo, env: zEnv });
+    assert.ok(zCat.catalogFile.endsWith('skill-catalog.zcode.json'), `expected scoped file, got ${zCat.catalogFile}`);
+    const zByName = Object.fromEntries(zCat.skills.map((s) => [s.name, s]));
+    assert.match(zByName['orchestra-kit'].skillMdPath.replace(/\\/g, '/'), /\.zcode\/plugin-workspace\/orchestra-kit\/skills\/orchestra-kit\/SKILL\.md$/);
+    assert.equal(zByName['orchestra-kit'].availability, 'active');
+    assert.equal(zByName['agy-only-tool'].availability, 'host-available');
+
+    const aEnv = { HOME: home, ORCHESTRA_KIT_HOME: state, ORCHESTRA_KIT_HOST_SCOPE: 'antigravity' };
+    const aCat = ensureCatalog({ root: repo, env: aEnv });
+    assert.ok(aCat.catalogFile.endsWith('skill-catalog.antigravity.json'), `expected scoped file, got ${aCat.catalogFile}`);
+    const aByName = Object.fromEntries(aCat.skills.map((s) => [s.name, s]));
+    assert.match(aByName['orchestra-kit'].skillMdPath.replace(/\\/g, '/'), /\.gemini\/config\/plugins\/orchestra-kit\/skills\/orchestra-kit\/SKILL\.md$/);
+    assert.equal(aByName['orchestra-kit'].availability, 'active');
+    assert.equal(aByName['agy-only-tool'].availability, 'active');
+
+    // Both scoped cache files coexist without clobbering each other
+    assert.ok(fs.existsSync(path.join(state, 'skill-catalog.zcode.json')));
+    assert.ok(fs.existsSync(path.join(state, 'skill-catalog.antigravity.json')));
+  });
 });

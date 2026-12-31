@@ -55,15 +55,23 @@ function buildSpawn(program, args, env) {
       if (/["\r\n%]/.test(a)) throw new Error(`argument not allowed for a .cmd shim: ${a}`);
     }
     const line = [resolved, ...args].map((a) => `"${a}"`).join(' ');
-    return { file: env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], options: { windowsVerbatimArguments: true } };
+    return { file: env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], options: { windowsVerbatimArguments: true, windowsHide: true } };
   }
   return { file: resolved, args, options: {} };
 }
 
 function killTree(child) {
+  if (!child?.pid) return;
   try {
-    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
-    else process.kill(-child.pid, 'SIGKILL');
+    if (process.platform === 'win32') {
+      spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+        stdio: 'ignore',
+        windowsHide: true,
+        timeout: 5000,
+      });
+    } else {
+      process.kill(-child.pid, 'SIGKILL');
+    }
   } catch {
     try {
       child.kill('SIGKILL');

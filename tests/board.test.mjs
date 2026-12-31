@@ -137,4 +137,56 @@ describe('board CLI lifecycle', () => {
     assert.equal(lastEv.kind, 'board.snapshot');
     assert.equal(lastEv.tasks.find((t) => t.id === subTask.id).subtasks.length, 3);
   });
+
+  test('subtask --subtasks supports pipe-delimited batch append, JSON array upsert, and rejects empty input', () => {
+    const proj = path.join(tmp, 'proj-subtasks-batch');
+    fs.mkdirSync(proj, { recursive: true });
+    const env = { ORCHESTRA_KIT_SESSION: 'board-sub-batch', ORCHESTRA_KIT_HOME: path.join(tmp, 'home-sub-batch') };
+
+    assert.equal(execBoard(['init', '--goal', 'Batch subtasks'], { cwd: proj, env }).code, 0);
+    const added = execBoard(['add', '--title', 'Pipeline', '--subtasks', 'Existing step', '--json'], { cwd: proj, env });
+    assert.equal(added.code, 0);
+    const taskId = JSON.parse(added.stdout).id;
+
+    // Pipe-delimited append preserves S1 and assigns S2, S3
+    const pipeRes = execBoard(['subtask', taskId, '--subtasks', 'Step A|Step B', '--status', 'doing', '--json'], { cwd: proj, env });
+    assert.equal(pipeRes.code, 0, pipeRes.stderr);
+    const afterPipe = JSON.parse(pipeRes.stdout);
+    assert.equal(afterPipe.subtasks.length, 3);
+    assert.equal(afterPipe.subtasks[0].id, 'S1');
+    assert.equal(afterPipe.subtasks[0].title, 'Existing step');
+    assert.equal(afterPipe.subtasks[1].id, 'S2');
+    assert.equal(afterPipe.subtasks[1].title, 'Step A');
+    assert.equal(afterPipe.subtasks[1].status, 'doing');
+    assert.equal(afterPipe.subtasks[2].id, 'S3');
+    assert.equal(afterPipe.subtasks[2].title, 'Step B');
+
+    // JSON array supports upsert by id + append new string/object items
+    const jsonBatch = JSON.stringify([
+      { id: 'S2', title: 'Step A (updated)', status: 'done' },
+      'Step C',
+      { title: 'Step D', status: 'skipped' },
+    ]);
+    const jsonRes = execBoard(['subtask', taskId, '--subtasks', jsonBatch, '--json'], { cwd: proj, env });
+    assert.equal(jsonRes.code, 0, jsonRes.stderr);
+    const afterJson = JSON.parse(jsonRes.stdout);
+    assert.equal(afterJson.subtasks.length, 5);
+    assert.equal(afterJson.subtasks[1].id, 'S2');
+    assert.equal(afterJson.subtasks[1].title, 'Step A (updated)');
+    assert.equal(afterJson.subtasks[1].status, 'done');
+    assert.equal(afterJson.subtasks[3].id, 'S4');
+    assert.equal(afterJson.subtasks[3].title, 'Step C');
+    assert.equal(afterJson.subtasks[4].id, 'S5');
+    assert.equal(afterJson.subtasks[4].status, 'skipped');
+
+    // Empty / delimiter-only --subtasks fails cleanly
+    const badRes = execBoard(['subtask', taskId, '--subtasks', ' | | '], { cwd: proj, env });
+    assert.equal(badRes.code, 1);
+    assert.match(badRes.stderr, /at least one valid item/);
+
+    // Invalid status fails cleanly
+    const badStatus = execBoard(['subtask', taskId, '--subtasks', 'Step Z', '--status', 'bogus'], { cwd: proj, env });
+    assert.equal(badStatus.code, 1);
+    assert.match(badStatus.stderr, /invalid subtask status/);
+  });
 });
