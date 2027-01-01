@@ -98,6 +98,20 @@ describe('hook-telemetry translator', () => {
     assert.equal(fail[1].ok, false);
     assert.equal(fail[0].host, 'agent');
 
+    const camelFail = translateHookPayload('PostToolUse', {
+      session_id: 'claude-2',
+      tool_name: 'Bash',
+      tool_response: { isError: true },
+    }, { now });
+    assert.equal(camelFail[1].ok, false);
+
+    const topFail = translateHookPayload('PostToolUse', {
+      session_id: 'claude-3',
+      tool_name: 'Bash',
+      isError: true,
+    }, { now });
+    assert.equal(topFail[1].ok, false);
+
     assert.deepEqual(translateHookPayload('PostInvocation', { conversationId: 'c1' }, { now })[0].phase, 'running');
     assert.deepEqual(translateHookPayload('Stop', { conversationId: 'c1' }, { now })[0].phase, 'idle');
     assert.deepEqual(translateHookPayload('PostToolUse', null, { now }), []);

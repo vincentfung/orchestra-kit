@@ -50,6 +50,7 @@ describe('hook-bridge: detectHost', () => {
   test('prefers explicit host, normalizes aliases, checks env markers, and falls back to payload hints', () => {
     assert.equal(detectHost('deepseek-harness', {}, {}), 'dsh');
     assert.equal(detectHost('codex', { conversationId: 'c1' }, { ZCODE_SESSION_ID: 'z1' }), 'codex');
+    assert.equal(detectHost('auto', {}, { ANTIGRAVITY_CONVERSATION_ID: 'c1', ORCHESTRA_KIT_HOST_SCOPE: 'codex' }), 'codex');
     assert.equal(detectHost('auto', {}, { ANTIGRAVITY_CONVERSATION_ID: 'c1' }), 'antigravity');
     assert.equal(detectHost('auto', {}, { ANTIGRAVITY_CONVERSATION_ID: '', CODEX_THREAD_ID: 't1' }), 'codex');
     assert.equal(detectHost('auto', {}, { ZCODE_HOME: '/tmp/z' }), 'zcode');
@@ -246,6 +247,36 @@ describe('hook-bridge: session-start, post-tool, post-invocation, stop across ho
     assert.equal(detectHost('../../evil', {}, {}), 'agent');
     assert.equal(detectHost('..', {}, {}), 'agent');
     assert.equal(detectHost('.', {}, {}), 'agent');
+  });
+
+  test('post-tool detects camelCase isError across tool_response, result, and top-level payload', () => {
+    const cases = [
+      { label: 'tool_response-isError', extra: { tool_response: { isError: true } } },
+      { label: 'result-isError', extra: { result: { isError: true } } },
+      { label: 'result-is_error', extra: { result: { is_error: true } } },
+      { label: 'top-isError', extra: { isError: true } },
+      { label: 'top-is_error', extra: { is_error: true } },
+    ];
+    for (const c of cases) {
+      const env = baseEnv(`pt-err-${c.label}`);
+      const sessId = `sess-${c.label}`;
+      handleHookEvent({
+        host: 'codex',
+        event: 'PostToolUse',
+        stdinText: JSON.stringify({
+          session_id: sessId,
+          tool_name: 'Bash',
+          call_id: `call-${c.label}`,
+          ...c.extra,
+        }),
+        env,
+        now: new Date('2026-12-17T01:05:00Z'),
+      });
+      const evFile = path.join(env.ORCHESTRA_KIT_HOME, 'telemetry', 'events', 'codex', `${sessId}.ndjson`);
+      const events = readNdjson(evFile);
+      const endEv = events.find((e) => e.kind === 'tool.end');
+      assert.equal(endEv?.ok, false, `expected ok=false for ${c.label}`);
+    }
   });
 });
 

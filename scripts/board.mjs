@@ -188,7 +188,7 @@ function publish(board, flags, env, cwd = process.cwd()) {
     const scope = sanitizeId(env?.ORCHESTRA_KIT_HOST_SCOPE || flags?.host || '', '');
     let session = sanitizeId(flags?.session || '', '');
     if (!session || session === 'default') {
-      const fromEnv = defaultSession(env);
+      const fromEnv = defaultSession(env, scope);
       session = fromEnv && fromEnv !== 'default' ? fromEnv : '';
     }
     if (!session && scope === 'codex') {

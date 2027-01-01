@@ -5,7 +5,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { createHub } from '../lib/dispatch-hub/hub.mjs';
 import { startServer } from '../lib/dispatch-hub/server.mjs';
-import { emitEvent, eventsDir, hubLockPath } from '../lib/dispatch-hub/store.mjs';
+import { defaultSession, emitEvent, eventsDir, hubLockPath } from '../lib/dispatch-hub/store.mjs';
+import { createMcpHandler } from '../lib/mcp/server.mjs';
 import { codexTranscriptPath } from '../lib/adapters/transcripts/codex.mjs';
 import { zcodeTranscriptPath } from '../lib/adapters/transcripts/zcode.mjs';
 import { transcriptPath } from '../lib/dispatch-hub/antigravity.mjs';
@@ -473,5 +474,51 @@ describe('strict per-host panel isolation & multi-host concurrency', () => {
     });
     assert.equal(zHub.snapshot('').session.id, 'sess_z_old');
     assert.equal(zHub.snapshot('').focusedSessionId, 'sess_z_old');
+  });
+
+  test('defaultSession, emitEvent, and createMcpHandler strictly isolate session env vars by hostScope', async () => {
+    const home = path.join(tmp, 'mixed-env-home');
+    const mixedEnv = {
+      ORCHESTRA_KIT_HOME: home,
+      ANTIGRAVITY_CONVERSATION_ID: 'agy-conv-1',
+      CODEX_THREAD_ID: 'codex-thread-2',
+      ZCODE_SESSION_ID: 'zcode-sess-3',
+      DSH_SESSION_ID: 'dsh-sess-4',
+    };
+
+    assert.equal(defaultSession(mixedEnv, 'antigravity'), 'agy-conv-1');
+    assert.equal(defaultSession(mixedEnv, 'codex'), 'codex-thread-2');
+    assert.equal(defaultSession(mixedEnv, 'zcode'), 'zcode-sess-3');
+    assert.equal(defaultSession(mixedEnv, 'dsh'), 'dsh-sess-4');
+
+    // Missing host-specific env must NOT leak Antigravity's ID into codex/zcode/dsh
+    const onlyAgy = {
+      ORCHESTRA_KIT_HOME: home,
+      ANTIGRAVITY_CONVERSATION_ID: 'agy-only-99',
+    };
+    assert.equal(defaultSession(onlyAgy, 'codex'), 'default');
+    assert.equal(defaultSession(onlyAgy, 'zcode'), 'default');
+    assert.equal(defaultSession(onlyAgy, 'dsh'), 'default');
+    assert.equal(defaultSession(onlyAgy, 'antigravity'), 'agy-only-99');
+
+    const evCodex = emitEvent({ kind: 'note', text: 'scoped' }, { env: mixedEnv, hostScope: 'codex' });
+    assert.equal(evCodex.session, 'codex-thread-2');
+    assert.equal(evCodex.host, 'codex');
+
+    const evDshFallback = emitEvent({ kind: 'note', text: 'no-leak' }, { env: onlyAgy, hostScope: 'dsh' });
+    assert.equal(evDshFallback.session, 'default');
+    assert.equal(evDshFallback.host, 'dsh');
+
+    const dshMcp = createMcpHandler({ hostScope: 'dsh', env: mixedEnv });
+    const callRes = await dshMcp({
+      jsonrpc: '2.0',
+      id: 'iso-1',
+      method: 'tools/call',
+      params: { name: 'orchestra_emit_event', arguments: { kind: 'note', payload: { text: 'mcp-iso' } } },
+    });
+    const parsed = JSON.parse(callRes.result.content[0].text);
+    assert.equal(parsed.ok, true);
+    assert.ok(fs.existsSync(path.join(eventsDir(mixedEnv, 'dsh'), 'dsh-sess-4.ndjson')));
+    assert.equal(fs.existsSync(path.join(eventsDir(mixedEnv, 'dsh'), 'agy-conv-1.ndjson')), false);
   });
 });

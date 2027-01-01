@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { dshSessionsDir, DshStepTranslator, listDshTranscripts, ZstdJsonlTail } from '../lib/adapters/transcripts/dsh.mjs';
+import { decompressZstdFrames, dshSessionsDir, DshStepTranslator, listDshTranscripts, ZstdJsonlTail } from '../lib/adapters/transcripts/dsh.mjs';
 import { applyEvent, buildSnapshot, createState } from '../lib/dispatch-hub/reducer.mjs';
 import { normalizeEvent } from '../lib/dispatch-hub/schema.mjs';
 import { makeTempDir, removeDir } from './helpers/tmp.mjs';
@@ -152,5 +152,49 @@ describe('DeepSeekHarness (dsh) zstd v4 transcript adapter', () => {
       },
     });
     assert.equal(evs3.find((e) => e.kind === 'usage').model, 'qwen-turbo');
+  });
+
+  test('decompressZstdFrames and ZstdJsonlTail handle multi-frame concat, skippable frames, and truncated tail salvage/recovery', () => {
+    const line1 = JSON.stringify({ type: 'session', id: 'mf-1', cwd: '/repo' }) + '\n';
+    const line2 = JSON.stringify({ type: 'turn/start', data: { turn: 1 } }) + '\n';
+    const line3 = JSON.stringify({ type: 'turn/end', data: { turn: 1 } }) + '\n';
+    const f1 = zlib.zstdCompressSync(Buffer.from(line1));
+    const f2 = zlib.zstdCompressSync(Buffer.from(line2));
+    const f3 = zlib.zstdCompressSync(Buffer.from(line3));
+
+    // RFC 8878 skippable frame with 4-byte payload
+    const skip = Buffer.alloc(12);
+    skip.writeUInt32LE(0x184D2A50, 0);
+    skip.writeUInt32LE(4, 4);
+    skip.write('TEST', 8, 'ascii');
+
+    const decFull = decompressZstdFrames(Buffer.concat([f1, skip, f2]));
+    assert.equal(decFull.complete, true);
+    assert.equal(decFull.buffer.toString('utf8'), line1 + line2);
+
+    // Truncated trailing frame salvages f1 and f2, marks complete: false
+    const trunc = Buffer.concat([f1, skip, f2, f3.subarray(0, f3.length - 4)]);
+    const decTrunc = decompressZstdFrames(trunc);
+    assert.equal(decTrunc.complete, false);
+    assert.equal(decTrunc.buffer.toString('utf8'), line1 + line2);
+
+    // ZstdJsonlTail must emit salvaged frames immediately without locking mtime/size, then recover f3 once complete
+    const file = path.join(tmp, 'multiframe.jsonl.zstd');
+    fs.writeFileSync(file, trunc);
+    const fixedTime = new Date(Date.now() - 5000);
+    fs.utimesSync(file, fixedTime, fixedTime);
+
+    const got = [];
+    const tail = new ZstdJsonlTail(file, (rec) => got.push(rec.type));
+    assert.equal(tail.poll(), 2);
+    assert.deepEqual(got, ['session', 'turn/start']);
+    assert.equal(tail.lastSize, -1, 'incomplete read must not cache lastSize');
+
+    // Overwrite with full file keeping exact same mtime/size scenario isn't possible if size grows, so keep fresh complete buffer
+    fs.writeFileSync(file, Buffer.concat([f1, skip, f2, f3]));
+    assert.equal(tail.poll(), 1);
+    assert.deepEqual(got, ['session', 'turn/start', 'turn/end']);
+    assert.notEqual(tail.lastSize, -1, 'complete read must cache lastSize');
+    assert.equal(tail.poll(), 0);
   });
 });

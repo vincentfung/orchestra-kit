@@ -26,7 +26,15 @@ export function translateHookPayload(eventName, payload, { now = new Date() } = 
     const call = p.toolCall || { name: p.tool_name, args: p.tool_input, id: p.tool_use_id };
     if (!call?.name) return [];
     const id = sanitizeId(call.id, '') || `h${p.stepIdx ?? now.getTime()}`;
-    const failed = Boolean(p.error) || p.tool_response?.is_error === true;
+    const failed = Boolean(p.error)
+      || p.isError === true
+      || p.is_error === true
+      || p.tool_response?.is_error === true
+      || p.tool_response?.isError === true
+      || p.result?.is_error === true
+      || p.result?.isError === true
+      || p.ok === false
+      || p.status === 'error';
     return [
       { ...base, kind: 'tool.start', id, name: call.name, summary: summarizeToolCall(call.name, call.args) },
       { ...base, kind: 'tool.end', id, ok: !failed },

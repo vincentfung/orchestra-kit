@@ -130,6 +130,134 @@ describe('multi-target compiler, verification, Cordis entry, and safe installer'
     }
   });
 
+  test('DeepSeekHarness Cordis plugin handles throwing Proxy ctx, waterfall next(), nested session, paired callId, per-tool failure isolation, output.render, and numeric bounds', async () => {
+    const dshOut = path.join(tmp, 'builds', 'dsh-hardened', 'dsh-plugin-orchestra-kit');
+    buildTarget({ root: ROOT, target: 'dsh', out: dshOut });
+    const mod = await import(`${pathToFileURL(path.join(dshOut, 'index.mjs')).href}?hardened=1`);
+
+    const handlers = {};
+    const registered = [];
+    const registerCalls = [];
+    const rawCtx = {
+      tools: {
+        register: (tool) => {
+          registerCalls.push(tool.name);
+          if (tool.name === 'orchestra_memory_sync') {
+            throw new Error('simulated duplicate tool');
+          }
+          registered.push(tool);
+          return () => {};
+        },
+      },
+      on: (ev, fn) => {
+        handlers[ev] = fn;
+        return () => {};
+      },
+    };
+    const cordisProxyCtx = new Proxy(rawCtx, {
+      get(target, prop) {
+        if (prop === 'sessionId' || prop === 'session') {
+          throw new Error(`cannot get property "${String(prop)}" without inject`);
+        }
+        return target[prop];
+      },
+    });
+
+    const home = path.join(tmp, 'dsh-hardened-home');
+    const prevHome = process.env.ORCHESTRA_KIT_HOME;
+    const prevNoOpen = process.env.ORCHESTRA_KIT_NO_AUTO_OPEN;
+    const prevNoPanel = process.env.ORCHESTRA_KIT_NO_AUTO_PANEL;
+    process.env.ORCHESTRA_KIT_HOME = home;
+    process.env.ORCHESTRA_KIT_NO_AUTO_OPEN = '1';
+    process.env.ORCHESTRA_KIT_NO_AUTO_PANEL = '1';
+    try {
+      const applied = mod.apply(cordisProxyCtx, { hostScope: 'dsh' });
+      const setupSummary = await applied.ready;
+      assert.equal(registerCalls.length, 7);
+      assert.equal(registered.length, 6);
+      assert.equal(setupSummary.registeredCount, 6);
+      assert.equal(setupSummary.failures.length, 1);
+      assert.equal(setupSummary.failures[0].name, 'orchestra_memory_sync');
+
+      // Waterfall forwarding preserves return values across all waterfall events
+      const nestedSid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+      const nestedEv = {
+        agent: {
+          session: {
+            id: `session-${nestedSid}`,
+            header: { cwd: ROOT },
+          },
+        },
+      };
+      for (const expected of [{ kind: 'enter' }, { kind: 'reject' }]) {
+        let called = 0;
+        const out = await handlers['agent/pre-step'](nestedEv, async () => { called += 1; return expected; });
+        assert.equal(called, 1);
+        assert.deepEqual(out, expected);
+      }
+      for (const expected of [{ kind: 'allow' }, { kind: 'ask' }, { kind: 'cancel' }, { kind: 'deny' }]) {
+        let called = 0;
+        const out = await handlers['tools/pre-execute'](
+          { ...nestedEv, callId: `c-${expected.kind}`, name: 'read_file' },
+          async () => { called += 1; return expected; },
+        );
+        assert.equal(called, 1);
+        assert.deepEqual(out, expected);
+      }
+
+      // Observer throw does not block next(); downstream error propagates untouched
+      const throwingEv = new Proxy({}, {
+        get() {
+          throw new Error('observer read boom');
+        },
+      });
+      assert.deepEqual(await handlers['agent/pre-step'](throwingEv, async () => ({ kind: 'enter' })), { kind: 'enter' });
+      await assert.rejects(
+        () => handlers['tools/pre-execute']({ callId: 'c-err', name: 'bad' }, async () => { throw new Error('downstream boom'); }),
+        /downstream boom/,
+      );
+
+      // Paired tools/pre-execute + tools/result shares real callId (no orphan hook_ start) and skips duplicate execute emit
+      const realCallId = 'tc_real_001';
+      await handlers['tools/pre-execute'](
+        { ...nestedEv, callId: realCallId, name: 'orchestra_emit_event' },
+        async () => ({ kind: 'allow' }),
+      );
+      const emitTool = registered.find((t) => t.name === 'orchestra_emit_event');
+      const emitVal = await emitTool.execute({ kind: 'note', payload: { text: 'paired' } }, { callId: realCallId, ...nestedEv });
+      assert.equal(emitVal.ok, true);
+      handlers['tools/result']({ ...nestedEv, callId: realCallId }, { isError: true });
+
+      const evFile = path.join(home, 'telemetry', 'events', 'dsh', `${nestedSid}.ndjson`);
+      const events = fs.readFileSync(evFile, 'utf8').trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+      const starts = events.filter((e) => e.kind === 'tool.start' && e.id === realCallId);
+      const ends = events.filter((e) => e.kind === 'tool.end' && e.id === realCallId);
+      assert.equal(starts.length, 1, 'must not double-emit tool.start when trackedByHook');
+      assert.equal(ends.length, 1, 'must emit single paired tool.end from tools/result');
+      assert.equal(ends[0].ok, false, 'tools/result isError: true must record ok=false');
+      assert.equal(events.some((e) => String(e.id || '').startsWith('hook_')), false, 'must use real callId, not hook_');
+
+      // output.render returns ContentBlock[]
+      const rendered = emitTool.output.render({}, emitVal);
+      assert.ok(Array.isArray(rendered) && rendered[0]?.type === 'text' && typeof rendered[0].text === 'string');
+
+      // Numeric bounds rejected at execute boundary
+      const routeTool = registered.find((t) => t.name === 'orchestra_skill_route');
+      assert.ok(routeTool);
+      assert.equal(routeTool.parameters.top.minimum, undefined);
+      await assert.rejects(() => routeTool.execute({ task: 'test', top: 0 }), RangeError);
+
+      handlers.dispose?.();
+    } finally {
+      if (prevHome === undefined) delete process.env.ORCHESTRA_KIT_HOME;
+      else process.env.ORCHESTRA_KIT_HOME = prevHome;
+      if (prevNoOpen === undefined) delete process.env.ORCHESTRA_KIT_NO_AUTO_OPEN;
+      else process.env.ORCHESTRA_KIT_NO_AUTO_OPEN = prevNoOpen;
+      if (prevNoPanel === undefined) delete process.env.ORCHESTRA_KIT_NO_AUTO_PANEL;
+      else process.env.ORCHESTRA_KIT_NO_AUTO_PANEL = prevNoPanel;
+    }
+  });
+
   test('installForHost supports --dry-run safely across all 4 targets', () => {
     const out = installForHost({ root: ROOT, host: 'all', dryRun: true, skipBuild: true });
     assert.equal(out.ok, true);
@@ -234,11 +362,11 @@ describe('multi-target compiler, verification, Cordis entry, and safe installer'
     const oldP = await ensureHostPanel({ hostScope: 'zcode', env: verEnv, reuse: false, version: '2.0.0-alpha.1' });
     let newP = null;
     try {
-      newP = await ensureHostPanel({ hostScope: 'zcode', env: verEnv, reuse: true, version: '2.6.1' });
+      newP = await ensureHostPanel({ hostScope: 'zcode', env: verEnv, reuse: true, version: '2.6.2' });
       assert.equal(newP.reused, false);
       assert.notEqual(newP.port, oldP.port);
       const hNew = await probeHealth(newP.port);
-      assert.equal(hNew.version, '2.6.1');
+      assert.equal(hNew.version, '2.6.2');
     } finally {
       if (newP) await newP.close();
       await oldP.close();
@@ -273,14 +401,14 @@ describe('multi-target compiler, verification, Cordis entry, and safe installer'
 
     const env = { ZCODE_HOME: fakeZHome, ORCHESTRA_KIT_HOME: path.join(tmp, 'fake-kit-home') };
     const res = installZcode(zcodeOut, { env, root: ROOT });
-    const expectedCache = path.join(fakeZHome, 'cli', 'plugins', 'cache', 'orchestra-kit-local', 'orchestra-kit', '2.6.1');
+    const expectedCache = path.join(fakeZHome, 'cli', 'plugins', 'cache', 'orchestra-kit-local', 'orchestra-kit', '2.6.2');
     assert.ok(res.syncedCaches.includes(expectedCache));
     assert.ok(fs.existsSync(path.join(expectedCache, '.zcode-plugin', 'plugin.json')));
     const reg = JSON.parse(fs.readFileSync(regPath, 'utf8'));
-    assert.equal(reg.plugins[0].version, '2.6.1');
+    assert.equal(reg.plugins[0].version, '2.6.2');
     assert.equal(reg.plugins[0].installPath, expectedCache);
     const mkt = JSON.parse(fs.readFileSync(mktJsonPath, 'utf8'));
-    assert.equal(mkt.plugins[0].version, '2.6.1');
+    assert.equal(mkt.plugins[0].version, '2.6.2');
     const cacheMcp = fs.readFileSync(path.join(expectedCache, '.mcp.json'), 'utf8');
     assert.ok(!cacheMcp.includes('${CLAUDE_PLUGIN_ROOT}'));
     assert.ok(cacheMcp.includes(expectedCache.replace(/\\/g, '/')));
@@ -307,12 +435,12 @@ describe('multi-target compiler, verification, Cordis entry, and safe installer'
 
     const env = { HOME: fakeHome, USERPROFILE: fakeHome, CODEX_HOME: fakeCodexHome, ORCHESTRA_KIT_HOME: path.join(tmp, 'fake-codex-kit-home') };
     const res = installCodex(codexOut, { env, skipMcp: true, root: ROOT });
-    const newCache = path.join(fakeCodexHome, 'plugins', 'cache', 'personal', 'orchestra-kit', '2.6.1');
+    const newCache = path.join(fakeCodexHome, 'plugins', 'cache', 'personal', 'orchestra-kit', '2.6.2');
     assert.ok(fs.existsSync(path.join(newCache, 'lib', 'mcp', 'server.mjs')));
     assert.equal(fs.existsSync(oldCache), false);
     assert.ok(res.prunedVersions.includes('2.0.0-alpha.1'));
     assert.ok(res.syncedSources.includes(localSrc));
-    assert.equal(JSON.parse(fs.readFileSync(path.join(localSrc, 'plugin.json'), 'utf8')).version, '2.6.1');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(localSrc, 'plugin.json'), 'utf8')).version, '2.6.2');
   });
 
   test('ensureHostPanel keeps stable port/token across restarts, falls back on EADDRINUSE, and guards lock ownership', async () => {
